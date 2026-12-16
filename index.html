@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0F172A">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Ahuja Attendance</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700&family=Open+Sans:wght@400;600&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<script src="ocr/tesseract.min.js" defer></script>
+<style>
+:root{--navy:#0F172A;--slate:#334155;--blue:#0369A1;--sky:#38BDF8;--offer:#C2410C;--ok:#15803D;--bg:#F8FAFC;--muted:#475569;--line:#E2E8F0;--ease:cubic-bezier(.16,1,.3,1)}
+*{box-sizing:border-box;margin:0}
+html,body{min-height:100%}
+body{font:16px/1.55 "Open Sans",system-ui,sans-serif;background:var(--bg);color:var(--navy);-webkit-tap-highlight-color:transparent}
+h1,h2,h3{font-family:Poppins,system-ui,sans-serif;font-weight:600;line-height:1.25}
+.mono{font-family:"Share Tech Mono",ui-monospace,monospace}
+[hidden]{display:none!important}
+.top{display:flex;align-items:center;gap:8px;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));background:var(--navy);color:#fff}
+.top b{flex:1;font:600 15px Poppins,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{font-size:12px;font-weight:600;padding:4px 10px;border-radius:99px;background:var(--slate);color:#fff;white-space:nowrap;border:0}
+.pill.on::before,.pill.off::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.pill.on::before{background:#4ADE80}.pill.off::before{background:#FCA5A5}
+.wrap{max-width:560px;margin:0 auto;padding:16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+.muted{color:var(--muted);font-size:14px}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 6px}
+input,select{width:100%;min-height:48px;padding:10px 12px;border:1.5px solid #CBD5E1;border-radius:10px;font:inherit;background:#fff;color:var(--navy)}
+input:focus,select:focus{outline:3px solid var(--sky);outline-offset:1px;border-color:var(--blue)}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;border:0;border-radius:12px;background:var(--blue);color:#fff;font:600 17px Poppins,sans-serif;cursor:pointer;transition:transform .15s var(--ease),opacity .15s;text-decoration:none}
+.btn:active{transform:scale(.97)}
+.btn[disabled]{opacity:.45}
+.btn.ghost{background:#fff;color:var(--blue);border:1.5px solid var(--blue)}
+.btn.green{background:var(--ok)}
+.btn.small{min-height:40px;font-size:14px;width:auto;padding:0 14px}
+.link{background:none;border:0;color:var(--blue);font:600 15px "Open Sans",sans-serif;min-height:48px;padding:0 8px;cursor:pointer}
+.row{display:flex;gap:8px;align-items:center}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+
+/* camera screen */
+#v-cam{background:var(--navy);min-height:100dvh;display:flex;flex-direction:column;color:#fff}
+.stepbar{padding:12px 16px 8px;text-align:center}
+.stepbar .n{font-size:13px;color:#CBD5E1}
+.stepbar h2{font-size:26px;color:#fff}
+.steps-pick{display:flex;gap:6px;justify-content:center;padding:0 12px 10px;flex-wrap:wrap}
+.steps-pick button{min-height:36px;border-radius:99px;border:1.5px solid #475569;background:transparent;color:#CBD5E1;font:600 13px "Open Sans",sans-serif;padding:0 12px}
+.steps-pick button[aria-pressed=true]{background:var(--sky);border-color:var(--sky);color:var(--navy)}
+.viewer{position:relative;width:100%;max-width:560px;margin:0 auto;aspect-ratio:3/4;max-height:62dvh;overflow:hidden;background:#000}
+.viewer video,.viewer img{width:100%;height:100%;object-fit:cover;display:block}
+#guide{position:absolute;left:8%;right:8%;top:39%;height:22%;border:3px solid var(--sky);border-radius:10px;box-shadow:0 0 0 9999px rgba(15,23,42,.5)}
+#guide span{position:absolute;top:-34px;left:0;right:0;text-align:center;font-weight:600;font-size:14px;text-shadow:0 1px 3px #000}
+.camfail{position:absolute;inset:0;z-index:3;background:var(--navy);display:grid;place-items:center;padding:24px;text-align:center}
+.shutterbar{flex:1;display:flex;align-items:center;justify-content:center;gap:28px;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+.shutter{width:80px;height:80px;border-radius:50%;background:#fff;border:6px solid var(--sky);box-shadow:0 0 0 4px var(--navy) inset;cursor:pointer;transition:transform .15s var(--ease)}
+.shutter:active{transform:scale(.92)}
+.side{width:56px;height:56px;border-radius:50%;border:1.5px solid #475569;background:transparent;color:#fff;font:600 12px "Open Sans",sans-serif}
+
+/* review */
+.reading{font:44px "Share Tech Mono",monospace;text-align:center;letter-spacing:2px;min-height:72px}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:3px 8px;border-radius:6px;margin:4px 4px 0 0}
+.tag.ex{background:var(--offer);color:#fff}.tag.okc{background:var(--ok);color:#fff}.tag.info{background:#E0F2FE;color:#075985}
+.loc{margin-top:12px;padding:10px 12px;border-radius:10px;font-size:14px;background:#E0F2FE;color:#075985}
+.loc.warn{background:#FFEDD5;color:#7C2D12}.loc.good{background:#DCFCE7;color:#14532D}
+.thumb{width:100%;border-radius:10px;display:block;max-height:200px;object-fit:cover}
+.bigok{font-size:64px;text-align:center;color:var(--ok);line-height:1}
+
+/* lists */
+.tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:12px}
+.tile{background:var(--navy);color:#fff;border-radius:12px;padding:12px}
+.tile .v{font:24px "Share Tech Mono",monospace;color:var(--sky)}
+.tile .l{font-size:12px;color:#CBD5E1}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:8px 4px;border-bottom:1px solid var(--line);text-align:left}
+th{font-size:12px;color:var(--muted);font-weight:600}
+td.r,th.r{text-align:right}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:14px;margin-top:6px}
+.kv dt{color:var(--muted)}
+.kv dd.r{text-align:right}
+a{color:var(--blue);font-weight:600}
+.nav{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px}
+.nav h2{font-size:16px;text-align:center}
+.otabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px;padding-bottom:2px}
+.otabs button{flex:none;min-height:40px;padding:0 14px;border-radius:99px;border:1.5px solid #CBD5E1;background:#fff;font:600 14px "Open Sans",sans-serif;color:var(--muted)}
+.otabs button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:#fff}
+.net{font-size:22px;font-family:Poppins,sans-serif;font-weight:700}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;background:var(--navy);color:#fff;padding:10px 16px;border-radius:10px;font-weight:600;transition:transform .4s var(--ease),opacity .4s;z-index:20;max-width:90vw;text-align:center;border:1px solid var(--sky);pointer-events:none}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+  /* room for the bottom navigation on non-camera screens */
+  #v-group .wrap,#v-chats .wrap,#v-thread .wrap,#v-leads .wrap{padding-bottom:96px}
+</style>
+</head>
+<body>
+
+<!-- ============ SETUP ============ -->
+<section id="v-setup" hidden>
+  <div class="top"><b>Ahuja Attendance</b></div>
+  <div class="wrap"><div class="card">
+    <h2>Welcome 👋</h2>
+    <p class="muted">Enter once. After this the app opens the camera directly.</p>
+    <label for="s-name">Your name</label><input id="s-name" autocomplete="name" placeholder="e.g. Rahul Kumar">
+    <label for="s-phone">Mobile number</label><input id="s-phone" inputmode="numeric" maxlength="10" placeholder="10-digit number">
+    <div style="height:16px"></div><button class="btn" id="s-save">Start</button>
+  </div></div>
+</section>
+
+<!-- ============ CONSENT (Android app, once) ============ -->
+<section id="v-consent" hidden>
+  <div class="top"><b>Ahuja Attendance</b></div>
+  <div class="wrap"><div class="card">
+    <h2>Before you start</h2>
+    <p class="muted" style="margin-top:6px">Official Ahuja Infosystems staff app. It records:</p>
+    <dl class="kv" style="margin:10px 0;font-size:15px">
+      <dt>📷</dt><dd>Bike meter photo when you punch</dd>
+      <dt>📍</dt><dd>Your location only when you punch</dd>
+    </dl>
+    <p class="muted" lang="hi">यह ऐप हाज़िरी के लिए मीटर फोटो और पंच के समय लोकेशन कंपनी को भेजता है। कॉल या SMS नहीं पढ़े जाते।</p>
+    <p class="muted" style="margin-top:6px">Data goes only to Ahuja Infosystems management.</p>
+    <div style="height:14px"></div>
+    <button class="btn green" id="c-agree">I agree – allow all</button>
+    <p class="muted" id="c-msg" style="margin-top:10px"></p>
+  </div></div>
+</section>
+
+<!-- ============ CAMERA (opens directly) ============ -->
+<section id="v-cam" hidden>
+  <div class="top" style="background:transparent"><b id="cam-who"></b><button class="pill on" onclick="go('group');renderGroup();pullGroup()">💬 Group</button><button class="pill on" id="net" onclick="go('mine')">Online</button></div>
+  <div id="evbanner" hidden style="margin:0 14px 8px;padding:10px 12px;border-radius:10px;background:var(--offer);color:#fff;font-weight:700;text-align:center">⏰ Evening meter photo pending — tap the orange button</div>
+  <div class="stepbar"><div class="n" id="step-n"></div><h2 id="step-t"></h2></div>
+  <div class="steps-pick" id="step-pick"></div>
+  <div class="viewer">
+    <video id="video" playsinline muted autoplay></video>
+    <div id="guide"><span>Fit meter numbers inside the box</span></div>
+    <div class="camfail" id="camfail" hidden>
+      <div><p style="margin-bottom:12px">Camera not open. Allow camera, or tap below.</p>
+      <button class="btn" onclick="$('#cam-file').click()">📷 Open camera</button></div>
+    </div>
+  </div>
+  <input id="cam-file" type="file" accept="image/*" capture="environment" hidden>
+  <div class="shutterbar">
+    <button class="side" id="torch" hidden>Flash</button>
+    <button class="shutter" id="shoot" aria-label="Click photo"></button>
+    <button class="side" onclick="go('mine')">My KMs</button>
+  </div>
+  <button id="evfab" hidden onclick="openCam('HOME')" style="position:fixed;right:14px;bottom:calc(120px + env(safe-area-inset-bottom));z-index:15;min-height:56px;padding:0 18px;border-radius:999px;border:0;background:var(--offer);color:#fff;font:inherit;font-weight:800;font-size:16px;box-shadow:0 6px 18px rgba(0,0,0,.35)">📷 Evening meter</button>
+</section>
+
+<!-- ============ REVIEW ============ -->
+<section id="v-review" hidden>
+  <div class="top"><b id="rv-title"></b><button class="link" style="color:#fff;min-height:36px" id="retake">Retake</button></div>
+  <div class="wrap">
+    <img class="thumb" id="rv-img" alt="Bike meter photo">
+    <label for="rv-meter" style="text-align:center">Meter reading (km)</label>
+    <input id="rv-meter" class="reading" inputmode="numeric" autocomplete="off">
+    <p class="muted" id="rv-ocr" style="text-align:center">Reading meter from photo…</p>
+    <div class="loc" id="rv-loc">📍 Getting location…</div>
+    <div id="note-wrap" hidden>
+      <label for="rv-note">Site name <span style="color:var(--offer)">(you are outside office)</span></label>
+      <input id="rv-note" placeholder="e.g. Zea Maize plant">
+    </div>
+    <div style="height:16px"></div>
+    <button class="btn green" id="rv-save" disabled>Save</button>
+  </div>
+</section>
+
+<!-- ============ DONE ============ -->
+<section id="v-done" hidden>
+  <div class="top"><b id="done-who"></b><button class="pill on" id="net2" onclick="go('mine')">Online</button></div>
+  <div class="wrap">
+    <div class="card" style="text-align:center">
+      <div class="bigok">✓</div>
+      <h2 id="done-t" style="margin-top:8px"></h2>
+      <p class="muted" id="done-s"></p>
+      <div class="tiles" style="margin-top:14px">
+        <div class="tile"><div class="v" id="done-km">0</div><div class="l">KMs today</div></div>
+        <div class="tile"><div class="v" id="done-h">—</div><div class="l">Work hours today</div></div>
+      </div>
+      <button class="btn" id="done-next"></button>
+    </div>
+    <button class="btn ghost" onclick="go('mine')">My KMs &amp; days</button>
+  </div>
+</section>
+
+<!-- ============ MY KMs ============ -->
+<section id="v-mine" hidden>
+  <div class="top"><b>My KMs &amp; days</b><button class="link" style="color:#fff;min-height:36px" onclick="openCam()">Camera</button></div>
+  <div class="wrap">
+    <div class="nav"><button class="btn ghost small" id="m-prev">‹</button><h2 id="m-title"></h2><button class="btn ghost small" id="m-next">›</button></div>
+    <div class="tiles" id="m-tiles"></div>
+    <div class="card" style="padding:8px 12px"><table><thead><tr><th>Date</th><th>In</th><th>Out</th><th class="r">Hours</th><th class="r">KM</th></tr></thead><tbody id="m-rows"></tbody></table></div>
+    <p class="muted" id="m-sync"></p>
+    <div class="row" style="justify-content:space-between;margin-top:8px">
+      <button class="link" id="reset-me">Change employee</button>
+      <button class="link" onclick="go('owner')">Owner login</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ OWNER ============ -->
+<section id="v-group" hidden>
+  <div class="top"><b>Group</b><span><button class="link" style="color:#fff;min-height:36px" onclick="go('chats');renderChats()">Chats</button><button class="link" style="color:#fff;min-height:36px" onclick="go('leads');renderLeads()">Leads</button><button class="link" style="color:#fff;min-height:36px" onclick="openCam()">Close</button></span></div>
+  <div class="wrap">
+    <div class="card"><textarea id="g-in" rows="3" placeholder="Type casually, e.g. Sharma ji site camera 3 band hai" style="width:100%;min-height:90px;padding:10px 12px;border:1.5px solid #CBD5E1;border-radius:10px;font:inherit;background:#fff"></textarea>
+      <div style="height:8px"></div><button class="btn" id="g-send">Send</button></div>
+    <div class="card" style="padding:12px;display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="muted" style="font-size:14px">Alerts: evening reminder at 6 pm and group messages (Android app)</span><button class="btn ghost small" id="g-alerts">🔔 On</button></div>
+    <div id="g-feed"></div>
+  </div>
+</section>
+
+<section id="v-chats" hidden>
+  <div class="top"><b>Chats</b><button class="link" style="color:#fff;min-height:36px" onclick="go('group');renderGroup()">Group</button></div>
+  <div class="wrap">
+    <input id="c-q" placeholder="Search name or number" oninput="renderChats()">
+    <div id="c-f" style="display:flex;gap:6px;margin:10px 0;flex-wrap:wrap"></div>
+    <div id="c-list" style="display:grid;gap:8px"></div>
+    <div class="card" style="margin-top:12px"><b>New chat</b>
+      <div style="display:flex;gap:6px;margin-top:8px"><input id="c-name" placeholder="Name"><input id="c-phone" inputmode="numeric" placeholder="10-digit number" maxlength="13"></div>
+      <div style="height:8px"></div><button class="btn" id="c-add">Add chat</button></div>
+  </div>
+</section>
+
+<section id="v-thread" hidden>
+  <div class="top"><b id="t-name"></b><button class="link" style="color:#fff;min-height:36px" onclick="go('chats');renderChats()">Back</button></div>
+  <div class="wrap" style="padding-bottom:8px">
+    <div class="card" id="t-crm" style="padding:12px"></div>
+    <div id="t-msgs" style="min-height:40vh;max-height:52vh;overflow:auto;padding:6px 2px;background:#E5DDD5;border-radius:12px;padding:8px"></div>
+    <input type="file" id="t-file" accept="image/*,application/pdf" hidden>
+    <div class="card" style="padding:10px;margin-top:8px">
+      <div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap">
+        <select id="t-mode" style="width:auto;min-height:40px"><option value="out">Message (to client)</option><option value="in">Client said</option><option value="note">Internal note</option><option value="call">Call log</option><option value="visit">Visit log</option></select>
+        <select id="t-tpl" style="width:auto;min-height:40px"></select></div>
+      <textarea id="t-in" rows="2" placeholder="Type here" style="width:100%;padding:8px;border:1.5px solid #CBD5E1;border-radius:10px;font:inherit"></textarea>
+      <div style="display:flex;gap:6px;margin-top:8px"><button class="btn ghost small" id="t-attach">📎 Attach</button><button class="btn" id="t-send">Send</button></div>
+    </div>
+  </div>
+</section>
+
+<section id="v-leads" hidden>
+  <div class="top"><b>Scraped inbox</b><button class="link" style="color:#fff;min-height:36px" onclick="go('group');renderGroup()">Back</button></div>
+  <div class="wrap">
+    <div class="card"><input id="l-q" placeholder="Search company, phone or email" oninput="renderLeads()">
+      <div id="l-chips" style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap"></div></div>
+    <div id="l-list"></div>
+  </div>
+</section>
+
+<nav id="bnav" hidden style="position:fixed;left:0;right:0;bottom:0;z-index:12;display:flex;justify-content:space-around;background:#fff;border-top:1px solid var(--line);padding:6px 0 calc(6px + env(safe-area-inset-bottom))">
+  <button data-v="cam" style="flex:1;border:0;background:none;font:inherit;font-weight:700;min-height:48px">🕒<br>Attendance</button>
+  <button data-v="group" style="flex:1;border:0;background:none;font:inherit;font-weight:700;min-height:48px">👥<br>Group</button>
+  <button data-v="chats" style="flex:1;border:0;background:none;font:inherit;font-weight:700;min-height:48px">💬<br>Chats</button>
+  <button data-v="leads" style="flex:1;border:0;background:none;font:inherit;font-weight:700;min-height:48px">📋<br>Leads</button>
+</nav>
+
+<section id="v-owner" hidden>
+  <div class="top"><b>Owner · Ahuja Infosystems</b><button class="link" style="color:#fff;min-height:36px" onclick="openCam()">Close</button></div>
+  <div class="wrap">
+    <div class="card" id="pin-card">
+      <h2>Owner login</h2><p class="muted">Needs internet.</p>
+      <label for="pin">PIN</label><input id="pin" type="password" inputmode="numeric">
+      <div style="height:12px"></div><button class="btn" id="pin-go">Open</button>
+    </div>
+    <div id="owner-body" hidden>
+      <div class="otabs" id="otabs">
+        <button data-t="salary" aria-pressed="true">Salary</button>
+        <button data-t="days">Daily</button>
+        <button data-t="adv">Advances</button>
+        <button data-t="staff">Staff</button>
+        <button data-t="rep">Reports</button>
+        <button data-t="set">Settings</button>
+      </div>
+      <div class="nav" id="o-nav"><button class="btn ghost small" id="o-prev">‹</button><h2 id="o-title"></h2><button class="btn ghost small" id="o-next">›</button></div>
+      <div id="o-body"><p class="muted">Loading…</p></div>
+    </div>
+  </div>
+</section>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* ================== SETTINGS (edit once) ================== */
+const CONFIG = {
+  SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbxrk1m-XTwYrILLUnPTSsJev3g4B5coll9xuS8RCVzcIf2oIJLilmZzVM5C_0T9wE1k/exec',
+  SHIFT_HOURS: 9
+};
+/* ========================================================== */
+
+const $=s=>document.querySelector(s);
+const TYPES={IN:{t:'Check In',n:'Step 1 of 3',s:'Start of work'},LEAVE:{t:'Leaving Work',n:'Step 2 of 3',s:'Work over'},HOME:{t:'Reached Home',n:'Step 3 of 3',s:'At home'}};
+const H20=20*3600e3, DAY=864e5;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rs=n=>'₹'+Math.round(n||0).toLocaleString('en-IN');
+const uid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2800);}
+
+/* ---------- Android app bridge (absent in browser) ---------- */
+const NATIVE=window.AhujaApp||null;
+function nativePerms(){try{return NATIVE?JSON.parse(NATIVE.permissions()):{};}catch(e){return {};}}
+function deviceTag(){if(!NATIVE)return 'web';const p=nativePerms();return 'app'+(p.location?'':' · GPS OFF');}
+
+/* ---------- IndexedDB ---------- */
+function idb(){return new Promise((res,rej)=>{const r=indexedDB.open('ahuja-att',3);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('chats'))d.createObjectStore('chats',{keyPath:'id'});if(!d.objectStoreNames.contains('msgs'))d.createObjectStore('msgs',{keyPath:'id'});if(!d.objectStoreNames.contains('posts'))d.createObjectStore('posts',{keyPath:'id'});if(!d.objectStoreNames.contains('punches'))d.createObjectStore('punches',{keyPath:'id'});if(!d.objectStoreNames.contains('meta'))d.createObjectStore('meta');};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
+async function tx(st,mode,fn){const d=await idb();return new Promise((res,rej)=>{const t=d.transaction(st,mode);let out;const r=fn(t.objectStore(st));if(r)r.onsuccess=()=>{out=r.result};t.oncomplete=()=>res(out);t.onerror=()=>rej(t.error);});}
+const putPunch=p=>tx('punches','readwrite',s=>s.put(p));
+const allPunches=()=>tx('punches','readonly',s=>s.getAll());
+const setMeta=(k,v)=>tx('meta','readwrite',s=>s.put(v,k));
+const getMeta=k=>tx('meta','readonly',s=>s.get(k));
+
+/* ---------- time / geo helpers ---------- */
+const fmtT=ts=>ts?new Date(ts).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}):'—';
+const fmtD=ts=>new Date(ts).toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});
+const dateKey=ts=>{const d=new Date(ts);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
+const fmtH=h=>{if(h==null)return '—';const m=Math.round(h*60);return `${Math.floor(m/60)}h ${String(m%60).padStart(2,'0')}m`;};
+const fmtDist=m=>m==null?'':m<1000?`${Math.round(m)} m`:`${(m/1000).toFixed(1)} km`;
+const mapUrl=p=>p.lat?`https://maps.google.com/?q=${p.lat},${p.lng}`:null;
+function haversine(a,b,c,d){const R=6371000,t=x=>x*Math.PI/180;const x=Math.sin(t(c-a)/2)**2+Math.cos(t(a))*Math.cos(t(c))*Math.sin(t(d-b)/2)**2;return 2*R*Math.asin(Math.sqrt(x));}
+function monthStart(off=0){const d=new Date();return new Date(d.getFullYear(),d.getMonth()+off,1).getTime();}
+function weekStart(off=0){const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7)+off*7);return d.getTime();}
+const monthTitle=off=>new Date(monthStart(off)).toLocaleDateString('en-IN',{month:'long',year:'numeric'});
+
+/* ---------- day maths (used by staff + owner) ---------- */
+function groupDays(punches){
+  const ps=[...punches].sort((a,b)=>a.ts-b.ts);const days=[];let cur=null;
+  for(const p of ps){
+    if(p.type==='IN'){cur={in:p,leave:null,home:null};days.push(cur);continue;}
+    if(!cur||(cur.in&&p.ts-cur.in.ts>H20)||cur.home||(p.type==='LEAVE'&&cur.leave)){cur={in:null,leave:null,home:null};days.push(cur);}
+    if(p.type==='LEAVE')cur.leave=p;else cur.home=p;
+  }
+  let prevLast=null;
+  return days.map(d=>{
+    const first=d.in||d.leave||d.home,endP=d.leave||d.home,last=d.home||d.leave;
+    const hours=(d.in&&endP)?(endP.ts-d.in.ts)/3600e3:null;
+    const dayKm=(d.in&&last)?Math.max(0,last.meter-d.in.meter):0;
+    // morning ride: home -> first check-in (from yesterday's last reading)
+    let morningKm=0;
+    if(d.in&&prevLast&&d.in.ts-prevLast.ts<3*DAY){const k=d.in.meter-prevLast.meter;if(k>=0&&k<300)morningKm=k;}
+    if(last||d.in)prevLast=last||d.in;
+    const ex=[],info=[];
+    [d.in,d.leave,d.home].forEach(p=>{if(!p)return;(p.exception||'').split(' | ').forEach(e=>e&&ex.push(e));if(p.edited)info.push(`${TYPES[p.type].t}: meter typed by hand${p.ocr?` (photo read ${p.ocr})`:''}`);});
+    if(!d.in)ex.push('No check-in');
+    if(d.in&&!endP&&Date.now()-d.in.ts>H20)ex.push('No check-out');
+    if(hours!=null&&hours<CONFIG.SHIFT_HOURS)ex.push(`Short by ${fmtH(CONFIG.SHIFT_HOURS-hours)}`);
+    return {...d,key:dateKey(first.ts),ts:first.ts,hours,dayKm,morningKm,km:dayKm+morningKm,ex:[...new Set(ex)],info};
+  });
+}
+function nextStep(ps){const l=[...ps].sort((a,b)=>b.ts-a.ts)[0];if(!l||l.type==='HOME'||Date.now()-l.ts>H20)return 'IN';return l.type==='IN'?'LEAVE':'HOME';}
+function dayCredit(d,S){if(!d.in)return 0;if(d.hours==null)return 1;if(d.hours>=S.fullDayHrs)return 1;if(d.hours>=S.halfDayHrs)return .5;return 0;}
+
+/* ---------- state ---------- */
+let PROFILE=null,OFFICE={lat:null,lng:null,radius:200},STEP='IN',STREAM=null,R={};
+function go(v){
+  ['consent','setup','cam','review','done','mine','owner','group','leads','chats','thread'].forEach(x=>$('#v-'+x).hidden=x!==v);
+  if(v!=='cam')stopCam();
+  if(typeof navBar==='function')navBar(v);
+  if(v==='mine')renderMine(); if(v==='owner'&&OWNER.pin)loadOwner();
+  window.scrollTo(0,0); updateNet();
+}
+
+/* ================= CAMERA ================= */
+async function openCam(step){
+  const ps=await allPunches();
+  STEP=step||nextStep(ps);
+  const last=[...ps].sort((a,b)=>b.ts-a.ts)[0];
+  if(!step&&last&&last.type==='HOME'&&dateKey(last.ts)===dateKey(Date.now()))return showDone(last,true);
+  $('#cam-who').textContent=PROFILE.name;
+  $('#step-n').textContent=TYPES[STEP].n+' · '+TYPES[STEP].s;$('#step-t').textContent=TYPES[STEP].t;
+  $('#step-pick').innerHTML=Object.keys(TYPES).map(k=>`<button aria-pressed="${k===STEP}" data-k="${k}">${TYPES[k].t}</button>`).join('');
+  $('#step-pick').querySelectorAll('button').forEach(b=>b.onclick=()=>openCam(b.dataset.k));
+  go('cam'); startGPS(); await startCam(); warmOCR(); updateEvening();
+}
+/* Evening reminder: after 6 pm, if today's evening (Reached Home) meter photo is not done */
+async function updateEvening(){
+  const now=new Date(), due=now.getHours()>=18;
+  let done=false;
+  if(due){const ps=await allPunches();done=ps.some(p=>p.type==='HOME'&&dateKey(p.ts)===dateKey(Date.now()));}
+  const show=due&&!done&&PROFILE;
+  $('#evfab').hidden=!show; $('#evbanner').hidden=!show;
+}
+setInterval(()=>{ if(!$('#v-cam').hidden) updateEvening(); }, 60000);
+async function startCam(){
+  if(STREAM)return;
+  const v=$('#video');$('#camfail').hidden=true;
+  try{
+    STREAM=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1440}},audio:false});
+    v.srcObject=STREAM;await v.play();
+    const tr=STREAM.getVideoTracks()[0],cap=tr.getCapabilities?tr.getCapabilities():{};
+    $('#torch').hidden=!cap.torch;
+  }catch(e){STREAM=null;$('#camfail').hidden=false;}
+}
+function stopCam(){if(STREAM){STREAM.getTracks().forEach(t=>t.stop());STREAM=null;}}
+let torchOn=false;
+$('#torch').onclick=async()=>{try{torchOn=!torchOn;await STREAM.getVideoTracks()[0].applyConstraints({advanced:[{torch:torchOn}]});}catch(e){}};
+
+function canvasOf(src,w,h,sx=0,sy=0,sw,sh){const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));c.getContext('2d').drawImage(src,sx,sy,sw??src.width,sh??src.height,0,0,c.width,c.height);return c;}
+$('#shoot').onclick=()=>{
+  const v=$('#video');
+  if(!STREAM||!v.videoWidth){$('#cam-file').click();return;}
+  const vw=v.videoWidth,vh=v.videoHeight,vr=v.getBoundingClientRect(),br=$('#guide').getBoundingClientRect();
+  const sc=Math.max(vr.width/vw,vr.height/vh),ox=(vr.width-vw*sc)/2,oy=(vr.height-vh*sc)/2;
+  const x=(br.left-vr.left-ox)/sc,y=(br.top-vr.top-oy)/sc,w=br.width/sc,h=br.height/sc;
+  const fs=Math.min(1,1280/Math.max(vw,vh));
+  const full=canvasOf(v,vw*fs,vh*fs,0,0,vw,vh);
+  const crop=canvasOf(v,w,h,x,y,w,h);
+  review(full,crop);
+};
+$('#cam-file').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;const img=new Image(),u=URL.createObjectURL(f);
+  img.onload=()=>{const W=img.naturalWidth,H=img.naturalHeight,fs=Math.min(1,1280/Math.max(W,H));
+    const full=canvasOf(img,W*fs,H*fs,0,0,W,H);const crop=canvasOf(img,W*.84,H*.22,W*.08,H*.39,W*.84,H*.22);URL.revokeObjectURL(u);review(full,crop);};
+  img.src=u;e.target.value='';
+};
+
+/* ================= OCR (works offline) ================= */
+let OCRW=null,OCRP=null;
+function warmOCR(){if(!OCRP&&window.Tesseract)OCRP=(async()=>{const w=await Tesseract.createWorker('eng',1,{workerPath:'ocr/worker.min.js',corePath:'ocr/',langPath:'ocr/',gzip:true,workerBlobURL:false});await w.setParameters({tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:'7'});OCRW=w;return w;})().catch(e=>{OCRP=null;throw e;});return OCRP;}
+function prep(crop,invert){
+  const H=110,W=Math.max(1,Math.round(crop.width*H/crop.height)),pad=24;
+  const t=canvasOf(crop,W,H);const x=t.getContext('2d');const id=x.getImageData(0,0,W,H),d=id.data;const g=new Uint8Array(W*H),hist=new Uint32Array(256);
+  for(let i=0;i<g.length;i++){g[i]=(d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114)|0;hist[g[i]]++;}
+  let lo=0,hi=255,acc=0;for(let i=0;i<256;i++){acc+=hist[i];if(acc>g.length*.05){lo=i;break;}}acc=0;for(let i=255;i>=0;i--){acc+=hist[i];if(acc>g.length*.05){hi=i;break;}}
+  const k=255/Math.max(1,hi-lo);
+  for(let i=0;i<g.length;i++){let v=Math.min(255,Math.max(0,(g[i]-lo)*k));if(invert)v=255-v;d[i*4]=d[i*4+1]=d[i*4+2]=v;}
+  x.putImageData(id,0,0);
+  const c=document.createElement('canvas');c.width=W+pad*2;c.height=H+pad*2;const y=c.getContext('2d');y.fillStyle='#fff';y.fillRect(0,0,c.width,c.height);y.drawImage(t,pad,pad);
+  return c;
+}
+function pickReading(texts,prev){
+  const runs=[];
+  texts.forEach(t=>{(t.replace(/[^\d\n]/g,'').match(/\d{3,7}/g)||[]).forEach(r=>{runs.push(r);if(r.length>3)runs.push(r.slice(0,-1));});});
+  if(!runs.length)return null;
+  const nums=[...new Set(runs)].map(Number);
+  if(prev!=null){const ok=nums.filter(n=>n>=prev&&n<=prev+1500).sort((a,b)=>a-b);if(ok.length)return {v:ok[0],sure:true};}
+  const best=runs.sort((a,b)=>b.length-a.length)[0];return {v:Number(best),sure:prev==null};
+}
+async function readMeter(crop,prev){
+  const w=await Promise.race([warmOCR(),new Promise((_,j)=>setTimeout(()=>j('slow'),30000))]);
+  const texts=[];
+  for(const inv of [false,true]){const r=await w.recognize(prep(crop,inv));texts.push(r.data.text);const p=pickReading(texts,prev);if(p&&p.sure)return p;}
+  return pickReading(texts,prev);
+}
+
+/* ================= GPS ================= */
+let GPS={done:false};
+function startGPS(){
+  GPS={done:false};
+  if(!navigator.geolocation){GPS={done:true,err:'No GPS on phone'};return;}
+  navigator.geolocation.getCurrentPosition(p=>{GPS={done:true,lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy,at:Date.now()};if(!$('#v-review').hidden)showLoc();},
+    e=>{GPS={done:true,err:e.message};if(!$('#v-review').hidden)showLoc();},{enableHighAccuracy:true,timeout:30000,maximumAge:0});
+}
+function showLoc(){
+  const l=$('#rv-loc');R.outside=false;R.dist=null;R.atOffice=null;
+  if(!GPS.done){l.className='loc';l.textContent='📍 Getting location… keep GPS on';return validate();}
+  if(GPS.err){l.className='loc warn';l.innerHTML=`⚠ No location (${esc(GPS.err)}) <button class="btn small ghost" style="margin-top:6px" onclick="startGPS();showLoc()">Try again</button>`;R.outside=STEP!=='HOME';return validate();}
+  if(OFFICE.lat!=null){
+    R.dist=haversine(GPS.lat,GPS.lng,OFFICE.lat,OFFICE.lng);R.atOffice=R.dist<=OFFICE.radius+Math.min(GPS.acc,100);R.outside=!R.atOffice&&STEP!=='HOME';
+    l.className='loc '+(R.atOffice?'good':STEP==='HOME'?'':'warn');
+    l.textContent=R.atOffice?`✓ At office`:`${STEP==='HOME'?'🏠':'⚠'} ${fmtDist(R.dist)} from office${STEP!=='HOME'?' — outside office':''}`;
+  }else{l.className='loc';l.textContent='📍 Location saved';}
+  validate();
+}
+
+/* ================= REVIEW & SAVE ================= */
+async function review(full,crop){
+  stopCam();
+  const ps=(await allPunches()).sort((a,b)=>b.ts-a.ts);const prev=ps.find(p=>p.meter!=null)?.meter??null;
+  R={full,prev,ocr:'',typed:false};
+  $('#rv-title').textContent=TYPES[STEP].t;$('#rv-img').src=full.toDataURL('image/jpeg',.7);
+  const m=$('#rv-meter');m.value='';m.placeholder='…';$('#rv-note').value='';
+  $('#rv-ocr').textContent='Reading meter from photo…';
+  go('review');showLoc();
+  try{
+    const r=await readMeter(crop,prev);
+    if(r){R.ocr=String(r.v);if(!R.typed)m.value=r.v;$('#rv-ocr').innerHTML=r.sure?'✓ Read from photo. Check it matches the meter.':'⚠ Check this number carefully — correct it if wrong.';}
+    else{$('#rv-ocr').textContent='Could not read photo. Type the reading.';m.placeholder='Type reading';}
+  }catch(e){$('#rv-ocr').textContent='Could not read photo. Type the reading.';m.placeholder='Type reading';}
+  validate();
+}
+$('#retake').onclick=()=>openCam(STEP);
+$('#rv-meter').oninput=()=>{R.typed=true;validate();};$('#rv-note').oninput=validate;
+function validate(){
+  $('#note-wrap').hidden=!R.outside;
+  const v=$('#rv-meter').value.trim();
+  $('#rv-save').disabled=!(/^\d{1,7}$/.test(v)&&GPS.done&&(!R.outside||$('#rv-note').value.trim().length>1));
+}
+function stamp(canvas,lines){const c=canvasOf(canvas,canvas.width,canvas.height);const x=c.getContext('2d');const fs=Math.max(16,Math.round(c.width/40)),bh=fs*1.45*lines.length+fs*.6;x.fillStyle='rgba(15,23,42,.8)';x.fillRect(0,c.height-bh,c.width,bh);x.fillStyle='#fff';x.font=`600 ${fs}px sans-serif`;lines.forEach((l,i)=>x.fillText(l,fs*.6,c.height-bh+fs*1.35*(i+1)));return c.toDataURL('image/jpeg',.62);}
+$('#rv-save').onclick=async()=>{
+  $('#rv-save').disabled=true;
+  const ps=(await allPunches()).sort((a,b)=>b.ts-a.ts);const meter=Number($('#rv-meter').value.trim());const now=Date.now();const ex=[];
+  if(STEP==='IN'&&GPS.lat&&R.atOffice===false)ex.push('Started outside office (direct to site)');
+  if(STEP==='LEAVE'&&GPS.lat&&R.atOffice===false)ex.push('Left work from outside office');
+  if(STEP==='HOME'&&ps[0]?.type==='IN'&&now-ps[0].ts<H20)ex.push('Went home without Leaving Work punch');
+  if(!GPS.lat)ex.push('Location not captured');
+  if(GPS.lat&&OFFICE.lat==null)ex.push('Office location not set');
+  if(R.prev!=null&&meter<R.prev)ex.push(`Meter lower than last (${R.prev})`);
+  if(R.prev!=null&&meter-R.prev>400)ex.push(`Meter jumped ${meter-R.prev} km`);
+  const edited=R.ocr!==String(meter);
+  const photo=stamp(R.full,[`${PROFILE.name} · ${TYPES[STEP].t}`,`${new Date(now).toLocaleString('en-IN')} · Meter ${meter}${edited?' (typed)':''}`,GPS.lat?`${GPS.lat.toFixed(5)}, ${GPS.lng.toFixed(5)}${R.dist!=null?' · '+fmtDist(R.dist)+' from office':''}`:'No GPS']);
+  const p={id:uid(),emp:PROFILE.name,phone:PROFILE.phone,type:STEP,ts:now,lat:GPS.lat??null,lng:GPS.lng??null,acc:GPS.acc??null,dist:R.dist??null,atOffice:GPS.lat?R.atOffice:null,meter,ocr:R.ocr,edited,note:$('#rv-note').value.trim(),exception:ex.join(' | '),photo,device:deviceTag(),synced:false};
+  await putPunch(p);requestSync();if(p.type==='HOME'&&NATIVE)NATIVE.markEveningDone(dateKey(now));showDone(p,false);
+};
+async function showDone(p,alreadyDone){
+  stopCam();
+  const days=groupDays(await allPunches());const d=days[days.length-1];
+  $('#done-who').textContent=PROFILE.name;
+  $('#done-t').textContent=alreadyDone?'Day complete':`${TYPES[p.type].t} saved`;
+  $('#done-s').textContent=`${fmtT(p.ts)} · Meter ${p.meter} km · ${navigator.onLine?'Sending to office…':'Will send when internet comes'}`;
+  $('#done-km').textContent=d?d.km:0;$('#done-h').textContent=d?fmtH(d.hours):'—';
+  const nx=nextStep(await allPunches());const b=$('#done-next');
+  if(p.type==='HOME'){b.textContent='Open camera';b.className='btn ghost';b.onclick=()=>openCam('IN');}
+  else{b.textContent=`Next: ${TYPES[nx].t} 📷`;b.className='btn';b.onclick=()=>openCam(nx);}
+  go('done');
+}
+
+/* ================= MY KMs ================= */
+let mOff=0;
+async function renderMine(){
+  const s=monthStart(mOff),e=monthStart(mOff+1);
+  const days=groupDays(await allPunches()).filter(d=>d.ts>=s&&d.ts<e);
+  $('#m-title').textContent=monthTitle(mOff);
+  const km=days.reduce((a,d)=>a+d.km,0),hrs=days.reduce((a,d)=>a+(d.hours||0),0);
+  $('#m-tiles').innerHTML=`<div class="tile"><div class="v">${days.filter(d=>d.in).length}</div><div class="l">Days present</div></div><div class="tile"><div class="v">${km}</div><div class="l">KMs ridden</div></div><div class="tile"><div class="v">${fmtH(hrs)}</div><div class="l">Work hours</div></div><div class="tile"><div class="v">${days.filter(d=>d.ex.length).length}</div><div class="l">Days with issues</div></div>`;
+  $('#m-rows').innerHTML=days.length?days.slice().reverse().map(d=>`<tr><td>${fmtD(d.ts)}${d.ex.length?' <span style="color:var(--offer)" title="'+esc(d.ex.join(', '))+'">⚠</span>':''}</td><td>${fmtT(d.in?.ts)}</td><td>${fmtT((d.leave||d.home)?.ts)}</td><td class="r mono">${fmtH(d.hours)}</td><td class="r mono">${d.km}</td></tr>`).join(''):'<tr><td colspan="5" class="muted">No entries this month.</td></tr>';
+  const pend=(await allPunches()).filter(p=>!p.synced).length;
+  $('#m-sync').textContent=pend?`${pend} entries waiting for internet.`:'All entries sent to office ✓';
+}
+$('#m-prev').onclick=()=>{mOff--;renderMine();};$('#m-next').onclick=()=>{if(mOff<0){mOff++;renderMine();}};
+$('#reset-me').onclick=async()=>{const pend=(await allPunches()).filter(p=>!p.synced).length;if(pend)return toast(`Wait — ${pend} entries not sent yet`);await setMeta('profile',null);location.reload();};
+
+/* ================= SYNC ================= */
+let syncing=false;
+const hasServer=()=>/^https:\/\/script\.google/.test(CONFIG.SCRIPT_URL);
+async function updateNet(){
+  const pend=(await allPunches()).filter(p=>!p.synced).length;
+  ['#net','#net2'].forEach(s=>{const n=$(s);n.className='pill '+(navigator.onLine?'on':'off');n.textContent=(navigator.onLine?'Online':'Offline')+(pend?` · ${pend} to send`:' · sent');});
+}
+async function requestSync(){try{const r=await navigator.serviceWorker?.ready;if(r&&'sync' in r)await r.sync.register('punch-sync');}catch(e){}syncNow();}
+async function syncNow(){
+  updateNet();if(syncing||!navigator.onLine||!hasServer())return;syncing=true;
+  try{
+    for(const p of (await allPunches()).filter(p=>!p.synced).sort((a,b)=>a.ts-b.ts)){
+      const {synced,...body}=p;const j=await(await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'punch',p:body})})).json();
+      if(!j.ok)throw new Error(j.error);p.synced=true;await putPunch(p);
+    }
+    await syncPosts(); await pullGroup(); await pullChats();
+    const j=await(await fetch(CONFIG.SCRIPT_URL+'?action=settings')).json();
+    if(j.ok&&j.office?.lat!=null){OFFICE=j.office;await setMeta('office',OFFICE);}
+  }catch(e){console.warn(e);}
+  syncing=false;updateNet();
+  const old=Date.now()-30*DAY;for(const p of await allPunches())if(p.synced&&p.photo&&p.ts<old){delete p.photo;await putPunch(p);}
+}
+addEventListener('online',syncNow);addEventListener('offline',updateNet);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCam();else{syncNow();if(!$('#v-cam').hidden)startCam();}});
+setInterval(syncNow,60000);
+
+/* ================= OWNER ================= */
+const OWNER={pin:null,tab:'salary',off:0,data:null};
+async function api(body){return (await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify({...body,pin:OWNER.pin})})).json();}
+$('#pin-go').onclick=()=>{OWNER.pin=$('#pin').value.trim();loadOwner();};
+$('#otabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{OWNER.tab=b.dataset.t;OWNER.off=0;$('#otabs').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));renderOwner();});
+$('#o-prev').onclick=()=>{OWNER.off--;loadOwner();};$('#o-next').onclick=()=>{if(OWNER.off<0){OWNER.off++;loadOwner();}};
+function range(){return OWNER.tab==='days'?[weekStart(OWNER.off),weekStart(OWNER.off+1)]:[monthStart(OWNER.off),monthStart(OWNER.off+1)];}
+async function loadOwner(){
+  if(!hasServer())return toast('Server link not set in app yet');
+  if(!navigator.onLine)return toast('Owner view needs internet');
+  $('#o-body').innerHTML='<p class="muted">Loading…</p>';
+  try{
+    const from=Math.min(range()[0],monthStart(OWNER.off))-4*DAY;
+    const j=await(await fetch(`${CONFIG.SCRIPT_URL}?action=all&pin=${encodeURIComponent(OWNER.pin)}&from=${from}`)).json();
+    if(!j.ok){toast(j.error||'Error');OWNER.pin=null;$('#pin-card').hidden=false;$('#owner-body').hidden=true;return;}
+    $('#pin-card').hidden=true;$('#owner-body').hidden=false;OWNER.data=j;
+    try{OWNER.posts=(await(await fetch(CONFIG.SCRIPT_URL+'?action=groups')).json()).posts||[];}catch(e){OWNER.posts=OWNER.posts||[];}
+    if(j.settings.lat!=null){OFFICE={lat:j.settings.lat,lng:j.settings.lng,radius:j.settings.radius};await setMeta('office',OFFICE);}
+    renderOwner();
+  }catch(e){$('#o-body').innerHTML='<p class="muted">Could not load. Check internet.</p>';}
+}
+function empList(){const D=OWNER.data,n=new Set(D.employees.filter(e=>e.active!==false).map(e=>e.name));D.rows.forEach(r=>n.add(r.emp));return [...n].sort();}
+function empInfo(name){return OWNER.data.employees.find(e=>e.name===name)||{name,salary:0,rate:0,phone:''};}
+function daysFor(name){const [s,e]=range();return groupDays(OWNER.data.rows.filter(r=>r.emp===name)).filter(d=>d.ts>=s&&d.ts<e);}
+function salaryFor(name){
+  const S=OWNER.data.settings,E=empInfo(name),days=daysFor(name),[s,e]=range();
+  const full=days.filter(d=>dayCredit(d,S)===1).length,half=days.filter(d=>dayCredit(d,S)===.5).length,credit=full+half*.5;
+  const perDay=(E.salary||0)/(S.workDays||26),earned=Math.min(E.salary||0,perDay*credit);
+  const km=days.reduce((a,d)=>a+d.km,0),fuel=km*(E.rate||0);
+  const advs=OWNER.data.advances.filter(a=>a.emp===name&&a.date>=s&&a.date<e),adv=advs.reduce((a,x)=>a+x.amount,0);
+  return {E,days,full,half,credit,perDay,earned,km,fuel,advs,adv,net:earned+fuel-adv,issues:days.filter(d=>d.ex.length).length};
+}
+function renderOwner(){
+  const T=OWNER.tab,[s,e]=range();
+  $('#o-nav').hidden=T==='staff'||T==='set';
+  $('#o-title').textContent=T==='days'?`${fmtD(s)} – ${fmtD(e-DAY)}`:monthTitle(OWNER.off);
+  if(T==='rep'){renderReport();return;}
+  const B=$('#o-body'),names=empList();
+  if(T==='salary'){
+    B.innerHTML=names.map(n=>{const x=salaryFor(n);return `<div class="card">
+      <div class="row" style="justify-content:space-between"><h2 style="font-size:18px">${esc(n)}</h2><button class="btn ghost small" data-share="${esc(n)}">Share</button></div>
+      ${!x.E.salary?'<p class="muted" style="color:var(--offer)">Set monthly salary in Staff tab</p>':''}
+      <dl class="kv">
+        <dt>Monthly salary</dt><dd class="r">${rs(x.E.salary)} <span class="muted">(${rs(x.perDay)}/day)</span></dd>
+        <dt>Days</dt><dd class="r">${x.full} full + ${x.half} half = <b>${x.credit}</b></dd>
+        <dt>Salary earned</dt><dd class="r">${rs(x.earned)}</dd>
+        <dt>KMs ridden</dt><dd class="r mono">${x.km} km</dd>
+        <dt>Fuel @ ₹${x.E.rate||0}/km</dt><dd class="r">+ ${rs(x.fuel)}</dd>
+        <dt>Advances (${x.advs.length})</dt><dd class="r" style="color:var(--offer)">− ${rs(x.adv)}</dd>
+      </dl>
+      <div class="row" style="justify-content:space-between;margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><b>Net payable</b><span class="net">${rs(x.net)}</span></div>
+      ${x.issues?`<p class="muted" style="margin-top:6px">⚠ ${x.issues} day(s) with issues — see Daily tab</p>`:''}</div>`;}).join('')||'<p class="muted">No staff yet.</p>';
+    B.querySelectorAll('[data-share]').forEach(b=>b.onclick=()=>{const x=salaryFor(b.dataset.share);const t=`Ahuja Infosystems – ${monthTitle(OWNER.off)}\n${b.dataset.share}\nDays: ${x.credit} (${x.full} full, ${x.half} half)\nSalary: ${rs(x.earned)}\nKMs: ${x.km} → Fuel ${rs(x.fuel)}\nAdvance: −${rs(x.adv)}\nNet payable: ${rs(x.net)}`;navigator.share?navigator.share({text:t}).catch(()=>{}):navigator.clipboard.writeText(t).then(()=>toast('Copied'));});
+  }
+  if(T==='days'){
+    B.innerHTML=names.map(n=>{const days=daysFor(n);if(!days.length)return '';
+      return `<h3 style="margin:14px 0 8px">${esc(n)} · <span class="mono">${days.reduce((a,d)=>a+d.km,0)} km</span></h3>`+days.slice().reverse().map(d=>{
+        const line=(l,p)=>p?`<dt>${l}</dt><dd>${fmtT(p.ts)} · ${p.atOffice===true?'Office':p.lat?'Outside '+fmtDist(p.dist):'No GPS'}${p.lat?` <a href="${mapUrl(p)}" target="_blank" rel="noopener">map</a>`:''} · <span class="mono">${p.meter}</span>${p.photoUrl?` <a href="${esc(p.photoUrl)}" target="_blank" rel="noopener">photo</a>`:''}${p.note?` · ${esc(p.note)}`:''}</dd>`:`<dt>${l}</dt><dd class="muted">—</dd>`;
+        return `<div class="card"><div class="row" style="justify-content:space-between"><b>${fmtD(d.ts)}</b><span class="mono">${fmtH(d.hours)} · ${d.km} km</span></div>
+        <dl class="kv">${line('In',d.in)}${line('Left',d.leave)}${line('Home',d.home)}<dt>KMs</dt><dd class="mono">${d.morningKm} morning + ${d.dayKm} day = ${d.km}</dd></dl>
+        ${d.ex.map(x=>`<span class="tag ex">⚠ ${esc(x)}</span>`).join('')}${d.info.map(x=>`<span class="tag info">${esc(x)}</span>`).join('')}${[...new Set([d.in,d.leave,d.home].filter(p=>p&&p.device&&p.device!=='app').map(p=>p.device))].map(x=>`<span class="tag ex">📱 ${esc(x)}</span>`).join('')}${!d.ex.length?'<span class="tag okc">✓ Normal</span>':''}</div>`;}).join('');}).join('')||'<p class="muted">No entries this week.</p>';
+  }
+  if(T==='adv'){
+    const list=OWNER.data.advances.filter(a=>a.date>=s&&a.date<e).sort((a,b)=>b.date-a.date);
+    B.innerHTML=`<div class="card"><h3 style="font-size:16px">Give advance</h3>
+      <label for="a-emp">Employee</label><select id="a-emp">${names.map(n=>`<option>${esc(n)}</option>`).join('')}</select>
+      <div class="grid2"><div><label for="a-amt">Amount ₹</label><input id="a-amt" inputmode="numeric"></div><div><label for="a-date">Date</label><input id="a-date" type="date" value="${dateKey(Date.now())}"></div></div>
+      <label for="a-note">Note</label><input id="a-note" placeholder="optional">
+      <div style="height:12px"></div><button class="btn" id="a-add">Add advance</button></div>
+      <div class="card" style="padding:8px 12px"><table><thead><tr><th>Date</th><th>Employee</th><th class="r">₹</th><th></th></tr></thead><tbody>
+      ${list.map(a=>`<tr><td>${fmtD(a.date)}</td><td>${esc(a.emp)}${a.note?`<br><span class="muted">${esc(a.note)}</span>`:''}</td><td class="r">${rs(a.amount)}</td><td class="r"><button class="link" style="color:var(--offer);min-height:36px" data-del="${esc(a.id)}">Delete</button></td></tr>`).join('')||'<tr><td colspan="4" class="muted">No advances this month.</td></tr>'}
+      </tbody></table></div>`;
+    $('#a-add').onclick=async()=>{const amount=Number($('#a-amt').value);if(!(amount>0))return toast('Enter amount');const [y,m,d]=$('#a-date').value.split('-').map(Number);
+      const j=await api({action:'addAdvance',adv:{id:uid(),emp:$('#a-emp').value,amount,date:new Date(y,m-1,d,12).getTime(),note:$('#a-note').value.trim()}});j.ok?(toast('Advance saved'),loadOwner()):toast(j.error);};
+    B.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{const j=await api({action:'deleteAdvance',id:b.dataset.del});j.ok?(toast('Deleted'),loadOwner()):toast(j.error);});
+  }
+  if(T==='staff'){
+    B.innerHTML=names.map((n,i)=>{const E=empInfo(n);return `<div class="card"><h3 style="font-size:16px">${esc(n)}</h3><p class="muted">${esc(E.phone)}</p>
+      <div class="grid2"><div><label for="sal${i}">Monthly salary ₹</label><input id="sal${i}" inputmode="numeric" value="${E.salary||''}"></div>
+      <div><label for="rate${i}">Fuel ₹ per km</label><input id="rate${i}" inputmode="decimal" value="${E.rate||''}"></div></div>
+      <div style="height:10px"></div><div class="row"><button class="btn small" data-save="${i}">Save</button><button class="link" style="color:var(--offer)" data-off="${i}">Remove from list</button></div></div>`;}).join('')||'<p class="muted">Staff appear here after their first entry.</p>';
+    const save=async(i,active)=>{const n=names[i],E=empInfo(n);const j=await api({action:'saveEmployee',emp:{name:n,phone:E.phone,salary:Number($('#sal'+i).value)||0,rate:Number($('#rate'+i).value)||0,active}});j.ok?(toast('Saved'),loadOwner()):toast(j.error);};
+    B.querySelectorAll('[data-save]').forEach(b=>b.onclick=()=>save(+b.dataset.save,true));
+    B.querySelectorAll('[data-off]').forEach(b=>b.onclick=()=>save(+b.dataset.off,false));
+  }
+  if(T==='set'){
+    const S=OWNER.data.settings;
+    B.innerHTML=`<div class="card"><h3 style="font-size:16px">Office location (OMAXE Murthal)</h3>
+      <p class="muted">${S.lat!=null?`Saved · radius ${S.radius} m`:'⚠ Not set — do this first, standing inside the office.'}</p>
+      <label for="o-rad">Radius (metres)</label><input id="o-rad" inputmode="numeric" value="${S.radius||200}">
+      <div style="height:12px"></div><button class="btn" id="o-here">Set office = my current location</button></div>
+      <div class="card"><h3 style="font-size:16px">Salary rules</h3>
+      <label for="o-wd">Working days per month</label><input id="o-wd" inputmode="numeric" value="${S.workDays}">
+      <div class="grid2"><div><label for="o-fd">Full day if hours ≥</label><input id="o-fd" inputmode="decimal" value="${S.fullDayHrs}"></div>
+      <div><label for="o-hd">Half day if hours ≥</label><input id="o-hd" inputmode="decimal" value="${S.halfDayHrs}"></div></div>
+      <p class="muted" style="margin-top:8px">Per-day pay = monthly salary ÷ working days. Day with no check-out counts as full (it's flagged).</p>
+      <div style="height:12px"></div><button class="btn" id="o-save">Save rules</button></div>`;
+    $('#o-here').onclick=()=>{toast('Getting exact location…');navigator.geolocation.getCurrentPosition(async p=>{const j=await api({action:'setOffice',lat:p.coords.latitude,lng:p.coords.longitude,radius:Number($('#o-rad').value)||200});j.ok?(toast(`Office saved (GPS ±${Math.round(p.coords.accuracy)} m)`),loadOwner()):toast(j.error);},e=>toast('GPS: '+e.message),{enableHighAccuracy:true,timeout:30000,maximumAge:0});};
+    $('#o-save').onclick=async()=>{const j=await api({action:'saveSettings',workDays:Number($('#o-wd').value)||26,fullDayHrs:Number($('#o-fd').value)||8,halfDayHrs:Number($('#o-hd').value)||4});j.ok?(toast('Saved'),loadOwner()):toast(j.error);};
+  }
+}
+
+/* ================= GROUP FEED (staff chat, offline first) ================= */
+const allPosts=()=>tx('posts','readonly',s=>s.getAll());
+const putPost=p=>tx('posts','readwrite',s=>s.put(p));
+const escRx=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+const CATS=[['complaint',/complain|problem|not working|kharab|band hai|shikayat|issue/i],['return',/\breturn|wapas|vapas|lautaya/i],['delivery',/deliver|diya|bheja|dispatch|sent to|pahucha/i],['lead',/\blead|enquir|inquir|interested|quotation|rate chahiye/i],['talk',/\btalk|call|baat|meeting|discuss|visit/i],['location',/location|reached|pahunch|\bat site|\bat /i]];
+function catalogNow(ps){
+  const sites=new Set(), items=new Map();
+  ps.forEach(p=>{if(p.site)sites.add(p.site);(p.items||[]).forEach(i=>{const k=i.n.toLowerCase();if(!items.has(k))items.set(k,i.n);});});
+  return {sites:[...sites],items:[...items.values()]};
+}
+/* Turns free text into site, category and items. Unknown sites and items are created from the text. */
+function parsePost(text,cat0){
+  const t=text.trim(), low=t.toLowerCase();
+  const cat=(CATS.find(([,rx])=>rx.test(t))||[,null])[0]||'note';
+  let site=null;
+  const known=[...cat0.sites].sort((a,b)=>b.length-a.length).find(s=>low.includes(s.toLowerCase()));
+  if(known) site=known;
+  else {const m=t.match(/(?:site|@)\s*[:\-]?\s*([A-Za-z][A-Za-z0-9 &.\-]{2,30}?)(?=\s+(?:deliver|return|complain|lead|talk|camera|\d)|[,.]|$)/i)||t.match(/\bto\s+([A-Za-z][A-Za-z .]{2,30}?)\s+site\b/i); if(m) site=m[1].trim();}
+  const items=[];
+  const add=(n,q)=>{const k=n.toLowerCase().trim(); if(!k||(site&&k===site.toLowerCase()))return; const e=items.find(i=>i.n.toLowerCase()===k); e?e.q+=q:items.push({n:n.trim(),q});};
+  cat0.items.forEach(n=>{
+    const m=t.match(new RegExp('(\\d+)\\s*(?:x|nos?|pcs?)?\\s*'+escRx(n)+'|'+escRx(n)+'\\s*(?:x|=|:|-)?\\s*(\\d+)','i'));
+    if(m) add(n, Number(m[1]||m[2])||1);
+    else if(low.includes(n.toLowerCase())) add(n,1);
+  });
+  if(cat==='delivery'||cat==='return'){
+    const rx=/(\d+)\s*(?:x|nos?|pcs?)?\s+([A-Za-z0-9][A-Za-z0-9\-\/ ]{2,30}?)(?=\s*(?:,|\.|;|\band\b|\bto\b|\bat\b|\bfrom\b|$)|\s+(?:site|@|deliver|return))/gi; let m;
+    while((m=rx.exec(t))){const n=m[2].trim(); if(/^(x|nos?|pcs?)$/i.test(n))continue; if(site&&n.toLowerCase()===site.toLowerCase())continue; if(cat0.items.some(c=>n.toLowerCase().includes(c.toLowerCase())))continue; add(n,Number(m[1])||1);}
+  }
+  return {site,cat,items};
+}
+async function renderGroup(){
+  paintAlerts();
+  const ps=(await allPosts()).sort((a,b)=>b.ts-a.ts).slice(0,200);
+  $('#g-feed').innerHTML=ps.length?ps.map(p=>`<div class="card" style="padding:12px"><div class="muted" style="font-size:13px">${fmtD(p.ts)} ${fmtT(p.ts)} · ${esc(p.emp)}${p.synced?'':' · not sent'}</div><div style="margin:4px 0;white-space:pre-wrap">${esc(p.text)}</div><div class="muted" style="font-size:13px">${[p.cat&&'#'+p.cat,p.site&&'@'+p.site,...(p.items||[]).map(i=>i.n+' ×'+i.q)].filter(Boolean).map(esc).join(' · ')}</div></div>`).join(''):'<p class="muted">No posts yet. Type above and tap Send.</p>';
+}
+async function paintAlerts(){const on=(await getMeta('alerts'))!==false;$('#g-alerts').textContent=on?'🔔 On':'🔕 Off';return on;}
+$('#g-alerts').onclick=async()=>{const on=!(await paintAlerts());await setMeta('alerts',on);if(NATIVE)NATIVE.setAlerts(on);paintAlerts();toast(on?'Alerts on':'Alerts off');};
+$('#g-send').onclick=async()=>{
+  const t=$('#g-in').value.trim(); if(!t)return; if(!PROFILE)return toast('Set up the app first');
+  const cat0=catalogNow(await allPosts()), r=parsePost(t,cat0);
+  await putPost({id:uid(),ts:Date.now(),emp:PROFILE.name,text:t,...r,synced:false});
+  $('#g-in').value=''; renderGroup(); syncNow();
+};
+async function syncPosts(){
+  for(const p of (await allPosts()).filter(p=>!p.synced)){
+    const {synced,...body}=p; const j=await(await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'groupPost',p:body})})).json();
+    if(!j.ok)throw new Error(j.error); p.synced=true; await putPost(p);
+  }
+}
+async function pullGroup(){
+  if(!hasServer()||!navigator.onLine)return;
+  const j=await(await fetch(CONFIG.SCRIPT_URL+'?action=groups')).json(); if(!j.ok)return;
+  const have=new Set((await allPosts()).map(p=>p.id));
+  for(const p of j.posts) if(!have.has(p.id)) await putPost({...p,synced:true});
+  renderGroup();
+}
+/* ================= OWNER REPORTS: next-day report + site billing ================= */
+function siteBill(posts){
+  const B={};
+  posts.forEach(p=>{ if(p.cat!=='delivery'&&p.cat!=='return')return; const k=p.site||'No site', sg=p.cat==='delivery'?1:-1;
+    B[k]=B[k]||{}; (p.items||[]).forEach(i=>{const n=i.n.toLowerCase(); B[k][n]=B[k][n]||{name:i.n,net:0}; B[k][n].net+=sg*i.q;}); });
+  return B;
+}
+function renderReport(){
+  const B=$('#o-body'), now=new Date(), start=new Date(now.getFullYear(),now.getMonth(),now.getDate()+OWNER.off).getTime(), end=start+DAY;
+  $('#o-title').textContent=fmtD(start);
+  const posts=(OWNER.posts||[]).slice().sort((a,b)=>a.ts-b.ts), day=posts.filter(p=>p.ts>=start&&p.ts<end);
+  const cats={}; day.forEach(p=>cats[p.cat]=(cats[p.cat]||0)+1);
+  const bySite={}; day.forEach(p=>{const k=p.site||'No site'; (bySite[k]=bySite[k]||[]).push(p);});
+  const bill=siteBill(posts);
+  const summary=Object.entries(cats).map(([c,n])=>`${c}: ${n}`).join(' · ')||'No entries';
+  const lines=[`Ahuja Infosystems – Report ${fmtD(start)}`,summary];
+  Object.entries(bySite).forEach(([s,ps])=>{lines.push(`\n${s}`);ps.forEach(p=>lines.push(`- [${p.cat}] ${p.emp}: ${p.text}`));});
+  B.innerHTML=`
+    <div class="card"><h2 style="font-size:18px">Day summary</h2><p class="muted" style="margin-top:6px">${esc(summary)}</p>
+      <div style="height:10px"></div><button class="btn ghost small" id="rep-share">Share report</button>
+      <button class="btn ghost small" id="rep-refresh" style="margin-left:6px">Refresh</button></div>
+    ${Object.keys(bySite).length?Object.entries(bySite).map(([s,ps])=>`<div class="card"><h2 style="font-size:17px">${esc(s)}</h2>
+      ${ps.map(p=>`<div style="border-top:1px solid var(--line);padding:8px 0"><div class="muted" style="font-size:13px">${fmtT(p.ts)} · ${esc(p.emp)} · <b>${esc(p.cat)}</b></div><div style="white-space:pre-wrap">${esc(p.text)}</div><button class="link" data-fix="${esc(p.id)}">Correct</button></div>`).join('')}
+    </div>`).join(''):'<p class="muted">No group entries for this day.</p>'}
+    <div class="card"><h2 style="font-size:18px">Site billing (all time, net)</h2>
+      <p class="muted" style="font-size:13px">Delivered minus returned, per site and item.</p>
+      ${Object.keys(bill).length?Object.entries(bill).map(([s,its])=>`<h3 style="font-size:15px;margin-top:10px">${esc(s)}</h3><table style="width:100%;font-size:14px">${Object.values(its).map(i=>`<tr><td>${esc(i.name)}</td><td style="text-align:right"><b>${i.net}</b></td></tr>`).join('')}</table>`).join(''):'<p class="muted">No delivery or return entries yet.</p>'}
+    </div>`;
+  B.querySelector('#rep-share').onclick=()=>{const t=lines.join('\n');navigator.share?navigator.share({text:t}).catch(()=>{}):navigator.clipboard.writeText(t).then(()=>toast('Copied'));};
+  B.querySelector('#rep-refresh').onclick=()=>loadOwner();
+  B.querySelectorAll('[data-fix]').forEach(b=>b.onclick=async()=>{
+    const p=posts.find(x=>x.id===b.dataset.fix); if(!p)return;
+    const cat=prompt('Category: complaint, lead, talk, location, delivery, return, note',p.cat); if(cat===null)return;
+    const site=prompt('Site',p.site||''); if(site===null)return;
+    const j=await api({action:'groupFix',id:p.id,cat:cat.trim(),site:site.trim()});
+    if(j.ok){p.cat=cat.trim();p.site=site.trim();renderReport();toast('Corrected');} else toast(j.error||'Could not correct');
+  });
+}
+
+/* ================= SCRAPED INBOX (leads) ================= */
+const STAGES=['New','Contacted','Follow-Up','Quoted','Won','Lost'];
+let LEADF='all';
+async function loadLeads(){
+  let L=(await getMeta('leads'))||[];
+  if(hasServer()&&navigator.onLine){
+    try{
+      const q=(await getMeta('leadQueue'))||[];
+      for(const u of q){await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify(u)});}
+      await setMeta('leadQueue',[]);
+      const j=await(await fetch(CONFIG.SCRIPT_URL+'?action=leads')).json();
+      if(j.ok){L=j.leads;await setMeta('leads',L);}
+    }catch(e){}
+  }
+  return L;
+}
+async function leadSet(id,patch){
+  const L=(await getMeta('leads'))||[], l=L.find(x=>x.id===id); if(l)Object.assign(l,patch); await setMeta('leads',L);
+  const body={action:'leadUpdate',id,...patch};
+  if(hasServer()&&navigator.onLine){try{await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify(body)});}catch(e){await queueLead(body);}}
+  else await queueLead(body);
+  renderLeads();
+}
+async function queueLead(b){const q=(await getMeta('leadQueue'))||[];q.push(b);await setMeta('leadQueue',q);}
+async function renderLeads(){
+  const L=await loadLeads(), q=($('#l-q').value||'').trim().toLowerCase(), me=PROFILE?.name||'';
+  const rows=L.filter(l=>(LEADF==='all'||(LEADF==='new'&&l.stage==='New')||(LEADF==='mine'&&l.owner===me))&&(!q||[l.company,l.contact,l.phone,l.email].join(' ').toLowerCase().includes(q)));
+  $('#l-chips').innerHTML=[['all','All'],['new','New'],['mine','Mine']].map(([k,t])=>`<button class="pill ${LEADF===k?'on':''}" data-f="${k}">${t} ${k==='all'?'('+L.length+')':''}</button>`).join('');
+  $('#l-chips').querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{LEADF=b.dataset.f;renderLeads();});
+  $('#l-list').innerHTML=rows.length?rows.map(l=>`<div class="card" style="padding:12px">
+    <div><b>${esc(l.company||'(no name)')}</b> <span class="muted">${esc(l.contact)}</span></div>
+    <div class="muted" style="font-size:13px">${esc(l.phone)} ${esc(l.email)} · ${esc(l.source)}</div>
+    <div style="margin:8px 0;display:flex;gap:6px;flex-wrap:wrap">${STAGES.map(st=>`<button class="pill ${l.stage===st?'on':''}" data-id="${esc(l.id)}" data-stage="${esc(st)}">${st}</button>`).join('')}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn ghost small" data-claim="${esc(l.id)}">${l.owner?'Owner: '+esc(l.owner):'Claim'}</button>${l.phone?`<a class="btn ghost small" href="tel:${esc(l.phone)}">Call</a>`:''}</div>
+  </div>`).join(''):'<p class="muted">No leads yet. The scraper adds them here.</p>';
+  $('#l-list').querySelectorAll('[data-stage]').forEach(b=>b.onclick=()=>leadSet(b.dataset.id,{stage:b.dataset.stage}));
+  $('#l-list').querySelectorAll('[data-claim]').forEach(b=>b.onclick=()=>leadSet(b.dataset.claim,{owner:me}));
+}
+/* ================= CHATS & CRM (WhatsApp-style, offline first) ================= */
+const CSTAGES=['New','Contacted','Follow-Up','Quoted','Won','Lost'];
+const TEMPLATES=[
+ 'Thanks for contacting Ahuja Infosystems. Please share your site area and number of cameras, and we will send your quote.',
+ 'Your quotation is ready. Please confirm and we will arrange the 50% advance for dispatch.',
+ 'Following up on your CCTV quote. Shall we fix a site visit this week?'];
+let CHATF='all', CUR=null;
+const chatsAll=()=>tx('chats','readonly',s=>s.getAll());
+const putChat=c=>tx('chats','readwrite',s=>s.put(c));
+const putMsg=m=>tx('msgs','readwrite',s=>s.put(m));
+async function msgsOf(cid){const all=await tx('msgs','readonly',s=>s.getAll());return all.filter(m=>m.chatId===cid).sort((a,b)=>a.time-b.time);}
+async function chatQ(body){const q=(await getMeta('chatq'))||[];q.push(body);await setMeta('chatq',q);flushChatQ();}
+async function flushChatQ(){
+  if(!hasServer()||!navigator.onLine)return;
+  const q=(await getMeta('chatq'))||[],keep=[];
+  for(const b of q){try{const j=await(await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify(b)})).json();if(!j.ok)keep.push(b);}catch(e){keep.push(b);}}
+  await setMeta('chatq',keep);
+}
+async function pullChats(){
+  if(!hasServer()||!navigator.onLine)return;
+  await flushChatQ();
+  const j=await(await fetch(CONFIG.SCRIPT_URL+'?action=chatData')).json(); if(!j.ok)return;
+  for(const c of j.chats)await putChat(c);
+  for(const m of j.msgs)await putMsg(m);
+  await setMeta('users',j.users);
+}
+async function myRole(){const us=(await getMeta('users'))||[];const me=us.find(u=>u.name===PROFILE?.name);return me?.role||'EMPLOYEE';}
+const tickOf=st=>({PENDING:'🕒',SENT:'<span style="color:#64748B">✓</span>',DELIVERED:'<span style="color:#64748B">✓✓</span>',READ:'<span style="color:#2563EB">✓✓</span>'})[st]||'';
+const NEXT_ST={PENDING:'SENT',SENT:'DELIVERED',DELIVERED:'READ',READ:'READ'};
+function showView(v){go(v);}
+async function renderChats(){
+  pullChats().then(()=>{});
+  const role=await myRole(), me=PROFILE?.name||'';
+  let cs=(await chatsAll()).sort((a,b)=>b.updated-a.updated);
+  if(role!=='ADMIN')cs=cs.filter(c=>!c.owner||c.owner===me);
+  const q=($('#c-q').value||'').trim().toLowerCase();
+  const rows=cs.filter(c=>CHATF==='all'||(CHATF==='unread'&&c.unread>0)||(CHATF==='new'&&c.stage==='New')||(CHATF==='follow'&&c.stage==='Follow-Up')||(CHATF==='quoted'&&c.stage==='Quoted'))
+    .filter(c=>!q||[c.name,c.phone].join(' ').toLowerCase().includes(q));
+  $('#c-f').innerHTML=[['all','All'],['unread','Unread'],['new','New'],['follow','Follow-Up'],['quoted','Quoted']].map(([k,t])=>`<button class="pill ${CHATF===k?'on':''}" data-f="${k}">${t}</button>`).join('');
+  $('#c-f').querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{CHATF=b.dataset.f;renderChats();});
+  const now=Date.now();
+  const stats=role==='ADMIN'?`<div class="card" style="padding:10px 12px;font-size:14px"><b>Team:</b> ${['New','Follow-Up','Quoted','Won'].map(s=>s+' '+cs.filter(c=>c.stage===s).length).join(' · ')} · Unassigned ${cs.filter(c=>!c.owner).length}</div>`:'';
+  $('#c-list').innerHTML=stats+(rows.length?rows.map(c=>`<button class="card" data-open="${esc(c.id)}" style="display:flex;width:100%;text-align:left;gap:10px;align-items:center;padding:12px;border:0;background:#fff;color:inherit">
+    <span style="width:44px;height:44px;border-radius:50%;background:var(--sky);display:grid;place-items:center;font-weight:800;color:var(--navy);flex:none">${esc((c.name||c.phone||'?')[0].toUpperCase())}</span>
+    <span style="flex:1;min-width:0"><b>${esc(c.name||c.phone)}</b> <span class="pill" style="font-size:11px">${esc(c.stage)}</span><br>
+    <span class="muted" style="font-size:13px">${c.owner?esc(c.owner):'Unassigned'}${c.followUp?' · follow-up '+fmtD(c.followUp)+(c.followUp<now?' (overdue)':''):''}</span></span>
+    ${c.unread?`<span style="background:var(--ok);color:#fff;border-radius:99px;padding:2px 8px;font-weight:700">${c.unread}</span>`:''}</button>`).join(''):'<p class="muted">No chats yet. Start one below.</p>');
+  $('#c-list').querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openThread(b.dataset.open));
+}
+$('#c-add').onclick=async()=>{
+  const d=$('#c-phone').value.replace(/\D/g,'').slice(-10); if(d.length!==10)return toast('Enter 10-digit number');
+  const phone='+91'+d, id='C91'+d, c={id,phone,name:$('#c-name').value.trim()||phone,stage:'New',owner:PROFILE?.name||'',followUp:0,unread:0,updated:Date.now(),notes:'',source:'manual'};
+  await putChat(c); chatQ({action:'chatSave',chat:{phone,name:c.name,stage:c.stage,owner:c.owner,source:'manual'}});
+  $('#c-phone').value='';$('#c-name').value='';renderChats();
+};
+function openThread(id){CUR=id;go('thread');renderThread();}
+async function renderThread(){
+  const c=(await chatsAll()).find(x=>x.id===CUR); if(!c)return go('chats');
+  $('#t-name').textContent=c.name||c.phone;
+  if(c.unread){c.unread=0;await putChat(c);chatQ({action:'chatUpdate',id:c.id,patch:{unread:0}});}
+  const fuVal=c.followUp?new Date(c.followUp-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,16):'';
+  $('#t-crm').innerHTML=`<details open><summary style="font-weight:700;cursor:pointer">CRM · ${esc(c.stage)}${c.owner?' · '+esc(c.owner):' · unassigned'}</summary>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0">${CSTAGES.map(s=>`<button class="pill ${c.stage===s?'on':''}" data-stage="${s}">${s}</button>`).join('')}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <button class="btn ghost small" id="t-claim">${c.owner?'Owner: '+esc(c.owner):'Assign to me'}</button>
+      <input type="datetime-local" id="t-fu" value="${fuVal}" style="width:auto;min-height:40px">
+      <button class="btn ghost small" id="t-fu-set">Set follow-up</button>
+      <button class="btn ghost small" id="t-call">📞 Call</button>
+      <button class="btn ghost small" id="t-wa">💬 WhatsApp</button>
+      <button class="btn ghost small" id="t-gps">📍 Visit check-in</button></div></details>`;
+  $('#t-crm').querySelectorAll('[data-stage]').forEach(b=>b.onclick=()=>chatSet(c,{stage:b.dataset.stage}));
+  $('#t-claim').onclick=()=>chatSet(c,{owner:PROFILE?.name||''});
+  $('#t-fu-set').onclick=()=>{const v=$('#t-fu').value;chatSet(c,{followUp:v?new Date(v).getTime():0});toast(v?'Follow-up set':'Follow-up cleared');};
+  $('#t-call').onclick=()=>{logMsg(c,'call','Called customer','out');NATIVE?NATIVE.dial(c.phone):(location.href='tel:'+c.phone);};
+  $('#t-wa').onclick=()=>openWA(c,'');
+  $('#t-gps').onclick=()=>{toast('Getting location…');if(NATIVE)NATIVE.location();else toast('Location needs the Android app');};
+  // messages
+  const ms=await msgsOf(c.id);
+  $('#t-msgs').innerHTML=ms.length?ms.map(m=>{
+    const bg=m.dir==='note'?'#FEF3C7':m.dir==='out'?'#DCF8C6':'#FFFFFF';
+    const side=m.dir==='out'?'margin-left:auto':'margin-right:auto';
+    const label=m.dir==='note'?'<div style="font-size:12px;font-weight:700;color:#92400E">Internal note · staff only</div>':m.dir==='in'?'<div style="font-size:12px;color:#475569">Client</div>':'';
+    return `<div data-msg="${esc(m.id)}" style="max-width:82%;${side};background:${bg};border:1px solid #E2E8F0;border-radius:14px;padding:8px 12px;margin:6px 0">${label}<div style="white-space:pre-wrap">${esc(m.text)}</div><div class="muted" style="font-size:11px;text-align:right">${esc(m.by)} ${fmtT(m.time)} ${m.dir==='out'?tickOf(m.status):''}</div></div>`;
+  }).join(''):'<p class="muted" style="text-align:center">No messages yet.</p>';
+  $('#t-msgs').querySelectorAll('[data-msg]').forEach(el=>el.onclick=()=>cycleStatus(el.dataset.msg));
+  $('#t-msgs').scrollTop=1e9;
+  $('#t-tpl').innerHTML='<option value="">Quick reply…</option>'+TEMPLATES.map((t,i)=>`<option value="${i}">${esc(t.slice(0,40))}…</option>`).join('');
+}
+async function chatSet(c,patch){
+  Object.assign(c,patch,{updated:Date.now()});await putChat(c);
+  chatQ({action:'chatUpdate',id:c.id,patch});renderThread();
+}
+async function logMsg(c,kind,text,dir){
+  const m={id:uid(),chatId:c.id,dir,kind,text,status:dir==='out'?'PENDING':'SENT',by:PROFILE?.name||'',time:Date.now()};
+  await putMsg(m);chatQ({action:'msgAdd',msg:m});c.updated=Date.now();await putChat(c);renderThread();return m;
+}
+function openWA(c,text){
+  const digits=c.phone.replace(/\D/g,'');
+  if(NATIVE)NATIVE.whatsapp(c.phone,text);else window.open('https://wa.me/'+digits+(text?'?text='+encodeURIComponent(text):''),'_blank');
+}
+async function cycleStatus(id){
+  const all=await tx('msgs','readonly',s=>s.getAll()), m=all.find(x=>x.id===id); if(!m||m.dir!=='out')return;
+  m.status=NEXT_ST[m.status]||'SENT';await putMsg(m);chatQ({action:'msgStatus',id,status:m.status});renderThread();
+}
+$('#t-tpl').onchange=()=>{const v=$('#t-tpl').value;if(v!=='')$('#t-in').value=TEMPLATES[+v];};
+$('#t-send').onclick=async()=>{
+  const mode=$('#t-mode').value, txt=$('#t-in').value.trim(); if(!txt)return;
+  const c=(await chatsAll()).find(x=>x.id===CUR); if(!c)return;
+  const dir=mode==='note'?'note':mode==='in'?'in':'out';
+  const kind=mode==='call'?'call':mode==='visit'?'visit':'text';
+  await logMsg(c,kind,txt,dir);
+  if(dir==='out'&&mode!=='call')openWA(c,txt);   // the employee presses send in WhatsApp, then taps the bubble to mark it
+  $('#t-in').value='';
+};
+$('#t-file').onchange=async e=>{const f=e.target.files[0];if(!f)return;const c=(await chatsAll()).find(x=>x.id===CUR);await logMsg(c,'file','📎 '+f.name+' (attach in WhatsApp)','out');e.target.value='';};
+$('#t-attach').onclick=()=>$('#t-file').click();
+/* Native GPS result (Android) */
+window.onAhujaLocation=async(lat,lng,accOrErr)=>{
+  if(lat==null){return toast(String(accOrErr||'Location not available'));}
+  const c=(await chatsAll()).find(x=>x.id===CUR); if(!c)return;
+  const txt=`Visit check-in · ${lat.toFixed(5)}, ${lng.toFixed(5)} (±${Math.round(accOrErr)} m) · https://maps.google.com/?q=${lat},${lng}`;
+  await logMsg(c,'visit',txt,'out'); toast('Visit logged');
+};
+/* Bottom navigation for the non-camera screens */
+function navBar(v){
+  const bn=$('#bnav'); if(!bn)return;
+  const show=['group','chats','thread','leads'].includes(v);
+  bn.hidden=!show;
+  bn.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===v||(v==='thread'&&b.dataset.v==='chats'))));
+}
+document.querySelectorAll('#bnav button').forEach(b=>b.onclick=()=>{const v=b.dataset.v;if(v==='cam')openCam();else if(v==='group'){go('group');renderGroup();}else if(v==='chats'){go('chats');renderChats();}else if(v==='leads'){go('leads');renderLeads();}});
+
+/* ================= BOOT ================= */
+$('#s-save').onclick=async()=>{const name=$('#s-name').value.trim(),phone=$('#s-phone').value.trim();if(name.length<2||!/^\d{10}$/.test(phone))return toast('Enter name and 10-digit mobile');PROFILE={name,phone};await setMeta('profile',PROFILE);boot();};
+async function boot(){
+  await setMeta('scriptUrl',CONFIG.SCRIPT_URL);
+  OFFICE=(await getMeta('office'))||OFFICE;PROFILE=await getMeta('profile');
+  if(NATIVE){const p=nativePerms();if(!(await getMeta('consent'))||!p.camera||!p.location)return go('consent');}
+  if(!PROFILE)return go('setup');
+  if(NATIVE)NATIVE.setProfile(PROFILE.name,PROFILE.phone,CONFIG.SCRIPT_URL);
+  if(NATIVE){const al=await getMeta('alerts');NATIVE.setAlerts(al!==false);}
+  openCam();syncNow();
+}
+window.onAhujaPerms=async p=>{
+  if(p.camera&&p.location){if(!(await getMeta('consent'))){const t=Date.now();await setMeta('consent',t);NATIVE.consent(t);}return boot();}
+  $('#c-msg').innerHTML='⚠ Camera and Location are required. <button class="btn small ghost" style="margin-top:8px" onclick="AhujaApp.openSettings()">Open app settings</button>';
+};
+$('#c-agree').onclick=()=>NATIVE.requestAll();
+if('serviceWorker' in navigator&&!NATIVE)navigator.serviceWorker.register('sw.js');
+if(navigator.storage?.persist)navigator.storage.persist();
+window.addEventListener('load',boot);
+</script>
+</body>
+</html>
