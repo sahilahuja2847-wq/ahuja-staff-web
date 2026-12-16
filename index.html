@@ -88,6 +88,7 @@ a{color:var(--blue);font-weight:600}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;background:var(--navy);color:#fff;padding:10px 16px;border-radius:10px;font-weight:600;transition:transform .4s var(--ease),opacity .4s;z-index:20;max-width:90vw;text-align:center;border:1px solid var(--sky);pointer-events:none}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+  #g-feed a,#t-msgs a{word-break:break-all}
   /* room for the bottom navigation on non-camera screens */
   #v-group .wrap,#v-chats .wrap,#v-thread .wrap,#v-leads .wrap{padding-bottom:96px}
 </style>
@@ -200,13 +201,13 @@ a{color:var(--blue);font-weight:600}
 
 <!-- ============ OWNER ============ -->
 <section id="v-group" hidden>
-  <div class="top"><b>Group</b><span><button class="link" style="color:#fff;min-height:36px" onclick="go('chats');renderChats()">Chats</button><button class="link" style="color:#fff;min-height:36px" onclick="go('leads');renderLeads()">Leads</button><button class="link" style="color:#fff;min-height:36px" onclick="openCam()">Close</button></span></div>
-  <div class="wrap">
-    <div class="card"><textarea id="g-in" rows="3" placeholder="Type casually, e.g. Sharma ji site camera 3 band hai" style="width:100%;min-height:90px;padding:10px 12px;border:1.5px solid #CBD5E1;border-radius:10px;font:inherit;background:#fff"></textarea>
-      <div style="height:8px"></div><button class="btn" id="g-send">Send</button></div>
-    <div class="card" style="padding:12px;display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="muted" style="font-size:14px">Alerts: evening reminder at 6 pm and group messages (Android app)</span><button class="btn ghost small" id="g-alerts">🔔 On</button></div>
-    <div id="g-feed"></div>
-  </div>
+  <div class="top"><b>Ahuja Team <small style="font-weight:400;opacity:.8">group</small></b><span><button class="link" style="color:#fff;min-height:36px" id="g-search-btn">🔍</button><button class="link" style="color:#fff;min-height:36px" onclick="go('chats');renderChats()">Chats</button><button class="link" style="color:#fff;min-height:36px" onclick="go('leads');renderLeads()">Leads</button><button class="link" style="color:#fff;min-height:36px" onclick="openCam()">Close</button></span></div>
+  <div id="g-searchbar" hidden style="padding:8px 12px;background:#F0F2F5"><input id="g-q" placeholder="Search messages, names, numbers" style="width:100%"></div>
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 12px;background:#F0F2F5;font-size:13px"><span class="muted">Alerts for evening reminder and group messages</span><button class="btn ghost small" id="g-alerts" style="white-space:nowrap;min-height:36px">🔔 On</button></div>
+  <div id="g-feed" style="background:#E5DDD5;height:60vh;overflow:auto;padding:10px 12px"></div>
+  <div style="display:flex;gap:6px;align-items:flex-end;padding:8px 10px calc(70px);background:#F0F2F5">
+    <textarea id="g-in" rows="1" placeholder="Message" style="flex:1;border-radius:20px;padding:10px 14px;border:1px solid #CBD5E1;font:inherit;resize:none;background:#fff"></textarea>
+    <button class="btn" id="g-send" style="min-height:46px;width:46px;padding:0;border-radius:50%;flex:none">➤</button></div>
 </section>
 
 <section id="v-chats" hidden>
@@ -655,6 +656,12 @@ function renderOwner(){
   }
 }
 
+/* ================= WHATSAPP LINKS ================= */
+const waUrl=d=>'https://wa.me/91'+String(d).replace(/\D/g,'').slice(-10);
+/* Turns any Indian mobile number in an already-escaped text into a tap-to-WhatsApp link */
+function linkPhones(escText){
+  return String(escText).replace(/(?:\+?91[\s-]?)?\b([6-9]\d{4}[\s-]?\d{5})\b/g,(m,n)=>{const d=n.replace(/\D/g,'');return '<a href="'+waUrl(d)+'" target="_blank" rel="noopener" style="color:#128C7E;font-weight:700;text-decoration:underline">'+m+'</a>';});
+}
 /* ================= GROUP FEED (staff chat, offline first) ================= */
 const allPosts=()=>tx('posts','readonly',s=>s.getAll());
 const putPost=p=>tx('posts','readwrite',s=>s.put(p));
@@ -688,10 +695,29 @@ function parsePost(text,cat0){
 }
 async function renderGroup(){
   paintAlerts();
+  const me=PROFILE?.name||'', q=($('#g-q')?.value||'').trim().toLowerCase();
+  let ps=(await allPosts()).sort((a,b)=>a.ts-b.ts).slice(-300);
+  if(q)ps=ps.filter(p=>[p.text,p.emp,p.site,p.cat].join(' ').toLowerCase().includes(q));
+  if(!ps.length){$('#g-feed').innerHTML='<p style="text-align:center;color:#475569;margin-top:30px">'+(q?'No messages found':'No messages yet. Say hello to the team.')+'</p>';return;}
+  let out='', lastDay='';
+  ps.forEach(p=>{
+    const day=fmtD(p.ts); if(day!==lastDay){out+='<div style="text-align:center;margin:10px 0"><span style="background:#FFF;border-radius:8px;padding:4px 10px;font-size:12px;color:#475569">'+esc(day)+'</span></div>';lastDay=day;}
+    const mine=p.emp===me, tags=[p.cat&&p.cat!=='note'?'#'+p.cat:'',p.site?'@'+p.site:''].filter(Boolean).map(esc).join(' ');
+    out+='<div style="max-width:82%;margin:4px 0;'+(mine?'margin-left:auto;background:#DCF8C6':'margin-right:auto;background:#FFFFFF')+';border-radius:10px;padding:6px 9px;box-shadow:0 1px 1px rgba(0,0,0,.08)">'
+      +(mine?'':'<div style="font-size:13px;font-weight:700;color:#075E54">'+esc(p.emp)+'</div>')
+      +'<div style="white-space:pre-wrap;word-break:break-word">'+linkPhones(esc(p.text))+'</div>'
+      +'<div style="font-size:11px;color:#667781;text-align:right;margin-top:2px">'+(tags?tags+' · ':'')+fmtT(p.ts)+(p.synced?'':' · not sent')+'</div></div>';
+  });
+  $('#g-feed').innerHTML=out;
+  $('#g-feed').scrollTop=1e9;
+}
+async function renderGroupOld(){
   const ps=(await allPosts()).sort((a,b)=>b.ts-a.ts).slice(0,200);
   $('#g-feed').innerHTML=ps.length?ps.map(p=>`<div class="card" style="padding:12px"><div class="muted" style="font-size:13px">${fmtD(p.ts)} ${fmtT(p.ts)} · ${esc(p.emp)}${p.synced?'':' · not sent'}</div><div style="margin:4px 0;white-space:pre-wrap">${esc(p.text)}</div><div class="muted" style="font-size:13px">${[p.cat&&'#'+p.cat,p.site&&'@'+p.site,...(p.items||[]).map(i=>i.n+' ×'+i.q)].filter(Boolean).map(esc).join(' · ')}</div></div>`).join(''):'<p class="muted">No posts yet. Type above and tap Send.</p>';
 }
 async function paintAlerts(){const on=(await getMeta('alerts'))!==false;$('#g-alerts').textContent=on?'🔔 On':'🔕 Off';return on;}
+$('#g-search-btn').onclick=()=>{const b=$('#g-searchbar');b.hidden=!b.hidden;if(!b.hidden)$('#g-q').focus();else{$('#g-q').value='';renderGroup();}};
+$('#g-q').oninput=()=>renderGroup();
 $('#g-alerts').onclick=async()=>{const on=!(await paintAlerts());await setMeta('alerts',on);if(NATIVE)NATIVE.setAlerts(on);paintAlerts();toast(on?'Alerts on':'Alerts off');};
 $('#g-send').onclick=async()=>{
   const t=$('#g-in').value.trim(); if(!t)return; if(!PROFILE)return toast('Set up the app first');
@@ -782,7 +808,7 @@ async function renderLeads(){
   $('#l-chips').querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{LEADF=b.dataset.f;renderLeads();});
   $('#l-list').innerHTML=rows.length?rows.map(l=>`<div class="card" style="padding:12px">
     <div><b>${esc(l.company||'(no name)')}</b> <span class="muted">${esc(l.contact)}</span></div>
-    <div class="muted" style="font-size:13px">${esc(l.phone)} ${esc(l.email)} · ${esc(l.source)}</div>
+    <div class="muted" style="font-size:13px">${l.phone?'<a href="'+waUrl(l.phone)+'" target="_blank" rel="noopener" style="color:#128C7E;font-weight:700">💬 '+esc(l.phone)+'</a>':''} ${esc(l.email)} · ${esc(l.source)}</div>
     <div style="margin:8px 0;display:flex;gap:6px;flex-wrap:wrap">${STAGES.map(st=>`<button class="pill ${l.stage===st?'on':''}" data-id="${esc(l.id)}" data-stage="${esc(st)}">${st}</button>`).join('')}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn ghost small" data-claim="${esc(l.id)}">${l.owner?'Owner: '+esc(l.owner):'Claim'}</button>${l.phone?`<a class="btn ghost small" href="tel:${esc(l.phone)}">Call</a>`:''}</div>
   </div>`).join(''):'<p class="muted">No leads yet. The scraper adds them here.</p>';
@@ -871,7 +897,7 @@ async function renderThread(){
     const bg=m.dir==='note'?'#FEF3C7':m.dir==='out'?'#DCF8C6':'#FFFFFF';
     const side=m.dir==='out'?'margin-left:auto':'margin-right:auto';
     const label=m.dir==='note'?'<div style="font-size:12px;font-weight:700;color:#92400E">Internal note · staff only</div>':m.dir==='in'?'<div style="font-size:12px;color:#475569">Client</div>':'';
-    return `<div data-msg="${esc(m.id)}" style="max-width:82%;${side};background:${bg};border:1px solid #E2E8F0;border-radius:14px;padding:8px 12px;margin:6px 0">${label}<div style="white-space:pre-wrap">${esc(m.text)}</div><div class="muted" style="font-size:11px;text-align:right">${esc(m.by)} ${fmtT(m.time)} ${m.dir==='out'?tickOf(m.status):''}</div></div>`;
+    return `<div data-msg="${esc(m.id)}" style="max-width:82%;${side};background:${bg};border:1px solid #E2E8F0;border-radius:14px;padding:8px 12px;margin:6px 0">${label}<div style="white-space:pre-wrap">${linkPhones(esc(m.text))}</div><div class="muted" style="font-size:11px;text-align:right">${esc(m.by)} ${fmtT(m.time)} ${m.dir==='out'?tickOf(m.status):''}</div></div>`;
   }).join(''):'<p class="muted" style="text-align:center">No messages yet.</p>';
   $('#t-msgs').querySelectorAll('[data-msg]').forEach(el=>el.onclick=()=>cycleStatus(el.dataset.msg));
   $('#t-msgs').scrollTop=1e9;
@@ -922,7 +948,16 @@ function navBar(v){
 document.querySelectorAll('#bnav button').forEach(b=>b.onclick=()=>{const v=b.dataset.v;if(v==='cam')openCam();else if(v==='group'){go('group');renderGroup();}else if(v==='chats'){go('chats');renderChats();}else if(v==='leads'){go('leads');renderLeads();}});
 
 /* ================= BOOT ================= */
-$('#s-save').onclick=async()=>{const name=$('#s-name').value.trim(),phone=$('#s-phone').value.trim();if(name.length<2||!/^\d{10}$/.test(phone))return toast('Enter name and 10-digit mobile');PROFILE={name,phone};await setMeta('profile',PROFILE);boot();};
+$('#s-save').onclick=async()=>{
+  const name=$('#s-name').value.trim(),phone=$('#s-phone').value.trim();
+  if(name.length<2||!/^\d{10}$/.test(phone))return toast('Enter name and 10-digit mobile');
+  if(!hasServer()||!navigator.onLine)return toast('Internet needed once to register your number');
+  try{
+    const j=await(await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'register',emp:{name,phone}})})).json();
+    if(!j.ok)return toast(j.error||'Could not register');
+  }catch(e){return toast('Could not reach server. Try again');}
+  PROFILE={name,phone};await setMeta('profile',PROFILE);boot();
+};
 async function boot(){
   await setMeta('scriptUrl',CONFIG.SCRIPT_URL);
   OFFICE=(await getMeta('office'))||OFFICE;PROFILE=await getMeta('profile');
