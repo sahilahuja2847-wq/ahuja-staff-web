@@ -128,7 +128,7 @@ a{color:var(--blue);font-weight:600}
 <!-- ============ CAMERA (opens directly) ============ -->
 <section id="v-cam" hidden>
   <div class="top" style="background:transparent"><b id="cam-who"></b><button class="pill on" onclick="go('group');renderGroup();pullGroup()">💬 Group</button><button class="pill on" id="net" onclick="go('mine')">Online</button></div>
-  <div id="evbanner" hidden style="margin:0 14px 8px;padding:10px 12px;border-radius:10px;background:var(--offer);color:#fff;font-weight:700;text-align:center">⏰ Evening meter photo pending — tap the orange button</div>
+  <div id="evbanner" hidden style="margin:0 14px 8px;padding:10px 12px;border-radius:10px;background:var(--offer);color:#fff;font-weight:700;text-align:center">⏰ Leaving Work photo pending — tap the orange button</div>
   <div class="stepbar"><div class="n" id="step-n"></div><h2 id="step-t"></h2></div>
   <div class="steps-pick" id="step-pick"></div>
   <div class="viewer">
@@ -145,7 +145,7 @@ a{color:var(--blue);font-weight:600}
     <button class="shutter" id="shoot" aria-label="Click photo"></button>
     <button class="side" onclick="go('mine')">My KMs</button>
   </div>
-  <button id="evfab" hidden onclick="openCam('HOME')" style="position:fixed;right:14px;bottom:calc(120px + env(safe-area-inset-bottom));z-index:15;min-height:56px;padding:0 18px;border-radius:999px;border:0;background:var(--offer);color:#fff;font:inherit;font-weight:800;font-size:16px;box-shadow:0 6px 18px rgba(0,0,0,.35)">📷 Evening meter</button>
+  <button id="evfab" hidden onclick="openCam()" style="position:fixed;right:14px;bottom:calc(120px + env(safe-area-inset-bottom));z-index:15;min-height:56px;padding:0 18px;border-radius:999px;border:0;background:var(--offer);color:#fff;font:inherit;font-weight:800;font-size:16px;box-shadow:0 6px 18px rgba(0,0,0,.35)">📷 Leaving photo</button>
 </section>
 
 <!-- ============ REVIEW ============ -->
@@ -158,8 +158,9 @@ a{color:var(--blue);font-weight:600}
     <p class="muted" id="rv-ocr" style="text-align:center">Reading meter from photo…</p>
     <div class="loc" id="rv-loc">📍 Getting location…</div>
     <div id="note-wrap" hidden>
-      <label for="rv-note">Site name <span style="color:var(--offer)">(you are outside office)</span></label>
-      <input id="rv-note" placeholder="e.g. Zea Maize plant">
+      <label for="rv-note" id="note-label">Which site?</label>
+      <input id="rv-note" list="site-list" placeholder="Type site name, e.g. Zea Maize plant">
+      <datalist id="site-list"></datalist>
     </div>
     <div style="height:16px"></div>
     <button class="btn green" id="rv-save" disabled>Save</button>
@@ -288,7 +289,8 @@ const CONFIG = {
 /* ========================================================== */
 
 const $=s=>document.querySelector(s);
-const TYPES={IN:{t:'Check In',n:'Step 1 of 3',s:'Start of work'},LEAVE:{t:'Leaving Work',n:'Step 2 of 3',s:'Work over'},HOME:{t:'Reached Home',n:'Step 3 of 3',s:'At home'}};
+const TYPES={IN:{t:'Check In',n:'Morning',s:'Start of work'},LEAVE:{t:'Leaving Work',n:'Evening',s:'Work over'},HOME:{t:'Reached Home',n:'Old record',s:'At home'}};
+const CUTOFF=14;   // before 2 pm = Check In, from 2 pm = Leaving Work
 const H20=20*3600e3, DAY=864e5;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const rs=n=>'₹'+Math.round(n||0).toLocaleString('en-IN');
@@ -345,7 +347,8 @@ function groupDays(punches){
     return {...d,key:dateKey(first.ts),ts:first.ts,hours,dayKm,morningKm,km:dayKm+morningKm,ex:[...new Set(ex)],info};
   });
 }
-function nextStep(ps){const l=[...ps].sort((a,b)=>b.ts-a.ts)[0];if(!l||l.type==='HOME'||Date.now()-l.ts>H20)return 'IN';return l.type==='IN'?'LEAVE':'HOME';}
+function todayOf(ps){return ps.filter(p=>dateKey(p.ts)===dateKey(Date.now())).sort((a,b)=>b.ts-a.ts);}
+function nextStep(ps){const t=todayOf(ps),hasIn=t.some(p=>p.type==='IN'),hasOut=t.some(p=>p.type==='LEAVE');const late=new Date().getHours()>=CUTOFF;if(hasOut)return 'DONE';if(!hasIn)return late?'LEAVE':'IN';return late?'LEAVE':'DONE';}
 function dayCredit(d,S){if(!d.in)return 0;if(d.hours==null)return 1;if(d.hours>=S.fullDayHrs)return 1;if(d.hours>=S.halfDayHrs)return .5;return 0;}
 
 /* ---------- state ---------- */
@@ -360,21 +363,22 @@ function go(v){
 
 /* ================= CAMERA ================= */
 async function openCam(step){
-  const ps=await allPunches();
-  STEP=step||nextStep(ps);
-  const last=[...ps].sort((a,b)=>b.ts-a.ts)[0];
-  if(!step&&last&&last.type==='HOME'&&dateKey(last.ts)===dateKey(Date.now()))return showDone(last,true);
+  const ps=await allPunches(), t=todayOf(ps);
+  if(!step){
+    const nx=nextStep(ps);
+    if(nx==='DONE'){const cur=t.find(p=>p.type==='LEAVE')||t.find(p=>p.type==='IN');return showDone(cur,true);}
+    STEP=nx;
+  }else STEP=step;
   $('#cam-who').textContent=PROFILE.name;
   $('#step-n').textContent=TYPES[STEP].n+' · '+TYPES[STEP].s;$('#step-t').textContent=TYPES[STEP].t;
-  $('#step-pick').innerHTML=Object.keys(TYPES).map(k=>`<button aria-pressed="${k===STEP}" data-k="${k}">${TYPES[k].t}</button>`).join('');
-  $('#step-pick').querySelectorAll('button').forEach(b=>b.onclick=()=>openCam(b.dataset.k));
+  $('#step-pick').innerHTML='';
   go('cam'); startGPS(); await startCam(); warmOCR(); updateEvening();
 }
 /* Evening reminder: after 6 pm, if today's evening (Reached Home) meter photo is not done */
 async function updateEvening(){
   const now=new Date(), due=now.getHours()>=18;
   let done=false;
-  if(due){const ps=await allPunches();done=ps.some(p=>p.type==='HOME'&&dateKey(p.ts)===dateKey(Date.now()));}
+  if(due){const ps=await allPunches();done=ps.some(p=>p.type==='LEAVE'&&dateKey(p.ts)===dateKey(Date.now()));}
   const show=due&&!done&&PROFILE;
   $('#evfab').hidden=!show; $('#evbanner').hidden=!show;
 }
@@ -468,6 +472,7 @@ async function review(full,crop){
   R={full,prev,ocr:'',typed:false};
   $('#rv-title').textContent=TYPES[STEP].t;$('#rv-img').src=full.toDataURL('image/jpeg',.7);
   const m=$('#rv-meter');m.value='';m.placeholder='…';$('#rv-note').value='';
+  allPosts().then(all=>{const sites=[...new Set(all.map(x=>x.site).filter(Boolean))];$('#site-list').innerHTML=sites.map(x=>'<option value="'+esc(x)+'">').join('');}).catch(()=>{});
   $('#rv-ocr').textContent='Reading meter from photo…';
   go('review');showLoc();
   try{
@@ -481,6 +486,7 @@ $('#retake').onclick=()=>openCam(STEP);
 $('#rv-meter').oninput=()=>{R.typed=true;validate();};$('#rv-note').oninput=validate;
 function validate(){
   $('#note-wrap').hidden=!R.outside;
+  $('#note-label').innerHTML=(STEP==='IN'?'Which site are you going to?':'Which site did you leave from?')+' <span style="color:var(--offer)">(outside office)</span>';
   const v=$('#rv-meter').value.trim();
   $('#rv-save').disabled=!(/^\d{1,7}$/.test(v)&&GPS.done&&(!R.outside||$('#rv-note').value.trim().length>1));
 }
@@ -490,7 +496,8 @@ $('#rv-save').onclick=async()=>{
   const ps=(await allPunches()).sort((a,b)=>b.ts-a.ts);const meter=Number($('#rv-meter').value.trim());const now=Date.now();const ex=[];
   if(STEP==='IN'&&GPS.lat&&R.atOffice===false)ex.push('Started outside office (direct to site)');
   if(STEP==='LEAVE'&&GPS.lat&&R.atOffice===false)ex.push('Left work from outside office');
-  if(STEP==='HOME'&&ps[0]?.type==='IN'&&now-ps[0].ts<H20)ex.push('Went home without Leaving Work punch');
+  if(STEP==='LEAVE'&&!todayOf(ps).some(p=>p.type==='IN'))ex.push('No Check In today');
+  if(R.outside&&$('#rv-note').value.trim())ex.push('Site: '+$('#rv-note').value.trim());
   if(!GPS.lat)ex.push('Location not captured');
   if(GPS.lat&&OFFICE.lat==null)ex.push('Office location not set');
   if(R.prev!=null&&meter<R.prev)ex.push(`Meter lower than last (${R.prev})`);
@@ -498,18 +505,18 @@ $('#rv-save').onclick=async()=>{
   const edited=R.ocr!==String(meter);
   const photo=stamp(R.full,[`${PROFILE.name} · ${TYPES[STEP].t}`,`${new Date(now).toLocaleString('en-IN')} · Meter ${meter}${edited?' (typed)':''}`,GPS.lat?`${GPS.lat.toFixed(5)}, ${GPS.lng.toFixed(5)}${R.dist!=null?' · '+fmtDist(R.dist)+' from office':''}`:'No GPS']);
   const p={id:uid(),emp:PROFILE.name,phone:PROFILE.phone,type:STEP,ts:now,lat:GPS.lat??null,lng:GPS.lng??null,acc:GPS.acc??null,dist:R.dist??null,atOffice:GPS.lat?R.atOffice:null,meter,ocr:R.ocr,edited,note:$('#rv-note').value.trim(),exception:ex.join(' | '),photo,device:deviceTag(),synced:false};
-  await putPunch(p);requestSync();if(p.type==='HOME'&&NATIVE)NATIVE.markEveningDone(dateKey(now));showDone(p,false);
+  await putPunch(p);requestSync();if(p.type==='LEAVE'&&NATIVE)NATIVE.markEveningDone(dateKey(now));showDone(p,false);
 };
 async function showDone(p,alreadyDone){
   stopCam();
   const days=groupDays(await allPunches());const d=days[days.length-1];
   $('#done-who').textContent=PROFILE.name;
-  $('#done-t').textContent=alreadyDone?'Day complete':`${TYPES[p.type].t} saved`;
+  $('#done-t').textContent=alreadyDone?(p.type==='LEAVE'?'Day complete':'Already checked in'):`${TYPES[p.type].t} saved`;
   $('#done-s').textContent=`${fmtT(p.ts)} · Meter ${p.meter} km · ${navigator.onLine?'Sending to office…':'Will send when internet comes'}`;
   $('#done-km').textContent=d?d.km:0;$('#done-h').textContent=d?fmtH(d.hours):'—';
-  const nx=nextStep(await allPunches());const b=$('#done-next');
-  if(p.type==='HOME'){b.textContent='Open camera';b.className='btn ghost';b.onclick=()=>openCam('IN');}
-  else{b.textContent=`Next: ${TYPES[nx].t} 📷`;b.className='btn';b.onclick=()=>openCam(nx);}
+  const b=$('#done-next');
+  if(p.type==='LEAVE'){b.textContent='Done for today';b.className='btn ghost';b.onclick=()=>go('mine');}
+  else{b.textContent='Leaving early 📷';b.className='btn ghost';b.onclick=()=>openCam('LEAVE');}
   go('done');
 }
 
