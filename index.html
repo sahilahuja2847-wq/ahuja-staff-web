@@ -979,7 +979,29 @@ window.onAhujaPerms=async p=>{
   $('#c-msg').innerHTML='⚠ Camera and Location are required. <button class="btn small ghost" style="margin-top:8px" onclick="AhujaApp.openSettings()">Open app settings</button>';
 };
 $('#c-agree').onclick=()=>NATIVE.requestAll();
-if('serviceWorker' in navigator&&!NATIVE)navigator.serviceWorker.register('sw.js');
+/* App updates: show a "New version" bar instead of waiting for the app to be closed twice */
+function showUpdateBar(onTap){
+  if(document.getElementById('upd-bar'))return;
+  const b=document.createElement('div');b.id='upd-bar';b.setAttribute('role','alert');
+  b.style.cssText='position:fixed;left:12px;right:12px;top:12px;z-index:9999;background:#0369A1;color:#fff;border-radius:10px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;font:600 15px/1.3 sans-serif;box-shadow:0 6px 18px rgba(15,23,42,.35)';
+  b.innerHTML='<span>New version of the app is ready</span><button style="min-height:44px;padding:0 16px;border:0;border-radius:8px;background:#fff;color:#0F172A;font:700 15px sans-serif">Update now</button>';
+  b.querySelector('button').onclick=()=>{b.querySelector('button').textContent='Updating…';onTap();};
+  document.body.appendChild(b);
+}
+window.onAhujaUpdate=()=>showUpdateBar(()=>{try{NATIVE.reloadApp()}catch(e){location.reload()}});
+if('serviceWorker' in navigator&&!NATIVE){
+  let reloading=false;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(reloading)return;reloading=true;location.reload();});
+  navigator.serviceWorker.register('sw.js').then(reg=>{
+    const offer=w=>showUpdateBar(()=>w.postMessage({type:'SKIP_WAITING'}));
+    if(reg.waiting&&navigator.serviceWorker.controller)offer(reg.waiting);
+    reg.addEventListener('updatefound',()=>{const w=reg.installing;if(!w)return;
+      w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)offer(w);});});
+    const check=()=>reg.update().catch(()=>{});
+    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')check();});
+    setInterval(check,30*60*1000);
+  }).catch(()=>{});
+}
 if(navigator.storage?.persist)navigator.storage.persist();
 window.addEventListener('load',boot);
 </script>

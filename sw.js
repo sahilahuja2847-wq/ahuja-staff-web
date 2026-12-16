@@ -1,5 +1,5 @@
 // Ahuja Attendance – offline cache + background sync
-const CACHE = 'ahuja-att-v9';
+const CACHE = 'ahuja-att-v10';
 const SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
   './ocr/tesseract.min.js', './ocr/worker.min.js', './ocr/tesseract-core-simd-lstm.wasm.js',
   './ocr/tesseract-core-lstm.wasm.js', './ocr/eng.traineddata.gz'];
@@ -8,6 +8,8 @@ self.addEventListener('install', e => {
   // No skipWaiting: the new worker waits until old app windows close, so old pages never meet a new worker mid-session.
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
 });
+// Only when the person taps "Update now": the page reloads right after, so no old page keeps running on the new worker.
+self.addEventListener('message', e => { if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting(); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
     .then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))
