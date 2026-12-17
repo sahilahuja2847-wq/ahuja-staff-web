@@ -979,6 +979,32 @@ window.onAhujaPerms=async p=>{
   $('#c-msg').innerHTML='⚠ Camera and Location are required. <button class="btn small ghost" style="margin-top:8px" onclick="AhujaApp.openSettings()">Open app settings</button>';
 };
 $('#c-agree').onclick=()=>NATIVE.requestAll();
+/* Install button: shown when Chrome allows installing and the app is not installed yet */
+(function(){
+  if(NATIVE)return;
+  const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+  if(standalone)return;
+  let ev=null;
+  function bar(text,btn,onTap){
+    let b=document.getElementById('inst-bar'); if(b)b.remove();
+    b=document.createElement('div');b.id='inst-bar';
+    b.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:9998;background:#0F172A;color:#fff;border-radius:10px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;font:600 15px/1.3 sans-serif;box-shadow:0 6px 18px rgba(15,23,42,.35)';
+    b.innerHTML='<span></span>'+(btn?'<button style="min-height:44px;padding:0 16px;border:0;border-radius:8px;background:#38BDF8;color:#0F172A;font:700 15px sans-serif"></button>':'')+'<button aria-label="Close" style="min-height:44px;min-width:44px;border:0;background:transparent;color:#fff;font:700 18px sans-serif">×</button>';
+    b.querySelector('span').textContent=text;
+    const bs=b.querySelectorAll('button');
+    if(btn){bs[0].textContent=btn;bs[0].onclick=onTap;}
+    bs[bs.length-1].onclick=()=>b.remove();
+    document.body.appendChild(b);
+  }
+  window.addEventListener('beforeinstallprompt',e=>{
+    e.preventDefault();ev=e;
+    bar('Install the Ahuja Staff app on your phone','Install app',async()=>{
+      ev.prompt();try{await ev.userChoice}catch(x){} ev=null;document.getElementById('inst-bar')?.remove();});
+  });
+  window.addEventListener('appinstalled',()=>document.getElementById('inst-bar')?.remove());
+  setTimeout(()=>{ if(!ev&&!document.getElementById('inst-bar'))
+    bar('To install: tap ⋮ menu, then "Add to Home screen"',null,null); },6000);
+})();
 /* App updates: show a "New version" bar instead of waiting for the app to be closed twice */
 function showUpdateBar(onTap){
   if(document.getElementById('upd-bar'))return;
