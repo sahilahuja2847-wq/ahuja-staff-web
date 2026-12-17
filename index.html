@@ -52,7 +52,7 @@ input:focus,select:focus{outline:3px solid var(--sky);outline-offset:1px;border-
 #guide{position:absolute;left:8%;right:8%;top:39%;height:22%;border:3px solid var(--sky);border-radius:10px;box-shadow:0 0 0 9999px rgba(15,23,42,.5)}
 #guide span{position:absolute;top:-34px;left:0;right:0;text-align:center;font-weight:600;font-size:14px;text-shadow:0 1px 3px #000}
 .camfail{position:absolute;inset:0;z-index:3;background:var(--navy);display:grid;place-items:center;padding:24px;text-align:center}
-.shutterbar{flex:1;display:flex;align-items:center;justify-content:center;gap:28px;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+.shutterbar{flex:1;display:flex;align-items:center;justify-content:center;gap:16px;padding:16px 12px calc(16px + env(safe-area-inset-bottom))}
 .shutter{width:80px;height:80px;border-radius:50%;background:#fff;border:6px solid var(--sky);box-shadow:0 0 0 4px var(--navy) inset;cursor:pointer;transition:transform .15s var(--ease)}
 .shutter:active{transform:scale(.92)}
 .side{width:56px;height:56px;border-radius:50%;border:1.5px solid #475569;background:transparent;color:#fff;font:600 12px "Open Sans",sans-serif}
@@ -133,7 +133,7 @@ a{color:var(--blue);font-weight:600}
   <div class="steps-pick" id="step-pick"></div>
   <div class="viewer">
     <video id="video" playsinline muted autoplay></video>
-    <div id="guide"><span>Fit meter numbers inside the box</span></div>
+    <div id="guide"><span>Fit meter numbers inside the box · hold still</span></div>
     <div class="camfail" id="camfail" hidden>
       <div><p style="margin-bottom:12px">Camera not open. Allow camera, or tap below.</p>
       <button class="btn" onclick="$('#cam-file').click()">📷 Open camera</button></div>
@@ -142,6 +142,7 @@ a{color:var(--blue);font-weight:600}
   <input id="cam-file" type="file" accept="image/*" capture="environment" hidden>
   <div class="shutterbar">
     <button class="side" id="torch" hidden>Flash</button>
+    <button class="side" id="zoom" hidden aria-label="Zoom">1x</button>
     <button class="shutter" id="shoot" aria-label="Click photo"></button>
     <button class="side" onclick="go('mine')">My KMs</button>
   </div>
@@ -353,7 +354,9 @@ function dayCredit(d,S){if(!d.in)return 0;if(d.hours==null)return 1;if(d.hours>=
 
 /* ---------- state ---------- */
 let PROFILE=null,OFFICE={lat:null,lng:null,radius:200},STEP='IN',STREAM=null,R={};
+let VIEW='';
 function go(v){
+  VIEW=v;
   ['consent','setup','cam','review','done','mine','owner','group','leads','chats','thread'].forEach(x=>$('#v-'+x).hidden=x!==v);
   if(v!=='cam')stopCam();
   if(typeof navBar==='function')navBar(v);
@@ -391,10 +394,15 @@ async function startCam(){
     v.srcObject=STREAM;await v.play();
     const tr=STREAM.getVideoTracks()[0],cap=tr.getCapabilities?tr.getCapabilities():{};
     $('#torch').hidden=!cap.torch;
+    try{if((cap.focusMode||[]).includes('continuous'))await tr.applyConstraints({advanced:[{focusMode:'continuous'}]});}catch(e){}
+    ZOOMS=cap.zoom?[1,2,3].filter(z=>z>=cap.zoom.min&&z<=cap.zoom.max):[];
+    $('#zoom').hidden=ZOOMS.length<2;ZI=0;$('#zoom').textContent='1x';
   }catch(e){STREAM=null;$('#camfail').hidden=false;}
 }
 function stopCam(){if(STREAM){STREAM.getTracks().forEach(t=>t.stop());STREAM=null;}}
-let torchOn=false;
+let torchOn=false,ZOOMS=[],ZI=0;
+$('#zoom').onclick=async()=>{if(!STREAM||ZOOMS.length<2)return;ZI=(ZI+1)%ZOOMS.length;
+  try{await STREAM.getVideoTracks()[0].applyConstraints({advanced:[{zoom:ZOOMS[ZI]}]});$('#zoom').textContent=ZOOMS[ZI]+'x';}catch(e){}};
 $('#torch').onclick=async()=>{try{torchOn=!torchOn;await STREAM.getVideoTracks()[0].applyConstraints({advanced:[{torch:torchOn}]});}catch(e){}};
 
 function canvasOf(src,w,h,sx=0,sy=0,sw,sh){const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));c.getContext('2d').drawImage(src,sx,sy,sw??src.width,sh??src.height,0,0,c.width,c.height);return c;}
@@ -406,8 +414,10 @@ $('#shoot').onclick=()=>{
   const x=(br.left-vr.left-ox)/sc,y=(br.top-vr.top-oy)/sc,w=br.width/sc,h=br.height/sc;
   const fs=Math.min(1,1280/Math.max(vw,vh));
   const full=canvasOf(v,vw*fs,vh*fs,0,0,vw,vh);
-  const crop=canvasOf(v,w,h,x,y,w,h);
-  review(full,crop);
+  const crops=[canvasOf(v,w,h,x,y,w,h)];
+  $('#shoot').disabled=true;
+  let n=0;const more=()=>{if(++n<3&&STREAM){crops.push(canvasOf(v,w,h,x,y,w,h));setTimeout(more,150);}else{$('#shoot').disabled=false;review(full,crops);}};
+  setTimeout(more,150);
 };
 $('#cam-file').onchange=e=>{
   const f=e.target.files[0];if(!f)return;const img=new Image(),u=URL.createObjectURL(f);
@@ -419,6 +429,76 @@ $('#cam-file').onchange=e=>{
 /* ================= OCR (works offline) ================= */
 let OCRW=null,OCRP=null;
 function warmOCR(){if(!OCRP&&window.Tesseract)OCRP=(async()=>{const w=await Tesseract.createWorker('eng',1,{workerPath:'ocr/worker.min.js',corePath:'ocr/',langPath:'ocr/',gzip:true,workerBlobURL:false});await w.setParameters({tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:'7'});OCRW=w;return w;})().catch(e=>{OCRP=null;throw e;});return OCRP;}
+/* Grey copy of the photo strip, at most 900 px wide */
+function grayOf(src){
+  const s=Math.min(1,900/src.width),W=Math.max(1,Math.round(src.width*s)),H=Math.max(1,Math.round(src.height*s));
+  const d=canvasOf(src,W,H).getContext('2d').getImageData(0,0,W,H).data,g=new Uint8Array(W*H);
+  for(let i=0;i<g.length;i++)g[i]=(d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114)|0;
+  return {g,W,H};
+}
+/* Local threshold (handles shadows and glare). dark=true finds dark digits on light, false finds light digits on dark */
+function inkMap(G,dark){
+  const {g,W,H}=G,I=new Float64Array((W+1)*(H+1));
+  for(let y=0;y<H;y++){let r=0;for(let x=0;x<W;x++){r+=g[y*W+x];I[(y+1)*(W+1)+x+1]=I[y*(W+1)+x+1]+r;}}
+  const s=Math.max(8,Math.round(Math.min(W,H*3)/6)),h=s>>1,m=new Uint8Array(W*H);
+  let lo=255,hi=0;for(let i=0;i<g.length;i++){if(g[i]<lo)lo=g[i];if(g[i]>hi)hi=g[i];}
+  const minDiff=Math.max(10,(hi-lo)*.12);
+  for(let y=0;y<H;y++){const y0=Math.max(0,y-h),y1=Math.min(H,y+h+1);
+    for(let x=0;x<W;x++){const x0=Math.max(0,x-h),x1=Math.min(W,x+h+1);
+      const mean=(I[y1*(W+1)+x1]-I[y0*(W+1)+x1]-I[y1*(W+1)+x0]+I[y0*(W+1)+x0])/((y1-y0)*(x1-x0)),v=g[y*W+x];
+      m[y*W+x]=dark?(mean-v>minDiff?1:0):(v-mean>minDiff?1:0);}}
+  return m;
+}
+function dilate(m,W,H,r){
+  if(r<1)return m;const t=new Uint8Array(W*H),o=new Uint8Array(W*H);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){let v=0;for(let k=-r;k<=r&&!v;k++){const xx=x+k;if(xx>=0&&xx<W&&m[y*W+xx])v=1;}t[y*W+x]=v;}
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){let v=0;for(let k=-r;k<=r&&!v;k++){const yy=y+k;if(yy>=0&&yy<H&&t[yy*W+x])v=1;}o[y*W+x]=v;}
+  return o;
+}
+/* Connected blobs that look like digits */
+function blobs(m,W,H){
+  const lab=new Int32Array(W*H),out=[],st=[];let n=0;
+  for(let i=0;i<m.length;i++){if(!m[i]||lab[i])continue;n++;let x0=W,y0=H,x1=0,y1=0,a=0;st.push(i);lab[i]=n;
+    while(st.length){const p=st.pop(),x=p%W,y=(p/W)|0;a++;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+      for(const q of [p-1,p+1,p-W,p+W]){if(q<0||q>=m.length||!m[q]||lab[q])continue;if((q===p-1&&x===0)||(q===p+1&&x===W-1))continue;lab[q]=n;st.push(q);}}
+    const w=x1-x0+1,h=y1-y0+1;
+    if(h>=H*.12&&h<=H*.95&&h/w>=1&&h/w<=9&&a>=w*h*.12)out.push({x0,y0,x1,y1,w,h});}
+  return out;
+}
+/* The longest row of same-height blobs = the meter digits */
+function digitRow(bs){
+  let best=[];
+  for(const b of bs){const row=bs.filter(c=>Math.abs(c.h-b.h)<=b.h*.28&&Math.min(c.y1,b.y1)-Math.max(c.y0,b.y0)>=b.h*.5).sort((p,q)=>p.x0-q.x0);
+    const keep=[row[0]];for(let i=1;i<row.length;i++){const p=keep[keep.length-1];if(row[i].x0-p.x1<=b.h*1.1)keep.push(row[i]);else if(keep.length<3){keep.length=0;keep.push(row[i]);}else break;}
+    if(keep.length>best.length)best=keep;}
+  return best.length>=3?best:null;
+}
+/* Find the digits, return clean black-on-white strips for the reader */
+function meterStrips(src){
+  const G=grayOf(src),{W,H}=G,found=[];
+  for(const dark of [true,false]){const m=inkMap(G,dark);
+    for(const r of [0,Math.max(1,Math.round(H*.012)),Math.max(2,Math.round(H*.025))]){
+      const row=digitRow(blobs(dilate(m,W,H,r),W,H));if(row)found.push({row,m,dark,r});}}
+  const strips=[];
+  found.sort((a,b)=>b.row.length-a.row.length||a.r-b.r);
+  const seen=new Set();
+  for(const f of found.slice(0,3)){
+    const x0=Math.min(...f.row.map(b=>b.x0)),x1=Math.max(...f.row.map(b=>b.x1)),y0=Math.min(...f.row.map(b=>b.y0)),y1=Math.max(...f.row.map(b=>b.y1));
+    const key=[x0>>3,y0>>3,x1>>3,y1>>3,f.dark].join();if(seen.has(key))continue;seen.add(key);
+    const dh=y1-y0+1,pad=Math.round(dh*.25),bx0=Math.max(0,x0-pad),by0=Math.max(0,y0-pad),bx1=Math.min(W-1,x1+pad),by1=Math.min(H-1,y1+pad);
+    const sc=56/dh,cw=Math.round((bx1-bx0+1)*sc),ch=Math.round((by1-by0+1)*sc),P=20;
+    const mk=thick=>{const c=document.createElement('canvas');c.width=cw+P*2;c.height=ch+P*2;const x=c.getContext('2d');
+      const id=x.createImageData(c.width,c.height),d=id.data;d.fill(255);
+      const rr=thick?Math.max(1,Math.round(dh*.04)):0,mm=thick?dilate(f.m,W,H,rr):f.m;
+      for(let yy=0;yy<ch;yy++)for(let xx=0;xx<cw;xx++){const sx=bx0+Math.min(bx1-bx0,Math.floor(xx/sc)),sy=by0+Math.min(by1-by0,Math.floor(yy/sc));
+        if(mm[sy*W+sx]){const o=((yy+P)*c.width+xx+P)*4;d[o]=d[o+1]=d[o+2]=0;}}
+      x.putImageData(id,0,0);return c;};
+    strips.push({c:mk(f.r>0),n:f.row.length});
+    if(f.r>0)strips.push({c:mk(false),n:f.row.length});else strips.push({c:mk(true),n:f.row.length});
+  }
+  return strips;
+}
+/* Old simple method kept as a fallback */
 function prep(crop,invert){
   const H=110,W=Math.max(1,Math.round(crop.width*H/crop.height)),pad=24;
   const t=canvasOf(crop,W,H);const x=t.getContext('2d');const id=x.getImageData(0,0,W,H),d=id.data;const g=new Uint8Array(W*H),hist=new Uint32Array(256);
@@ -430,19 +510,34 @@ function prep(crop,invert){
   const c=document.createElement('canvas');c.width=W+pad*2;c.height=H+pad*2;const y=c.getContext('2d');y.fillStyle='#fff';y.fillRect(0,0,c.width,c.height);y.drawImage(t,pad,pad);
   return c;
 }
-function pickReading(texts,prev){
-  const runs=[];
-  texts.forEach(t=>{(t.replace(/[^\d\n]/g,'').match(/\d{3,7}/g)||[]).forEach(r=>{runs.push(r);if(r.length>3)runs.push(r.slice(0,-1));});});
-  if(!runs.length)return null;
-  const nums=[...new Set(runs)].map(Number);
-  if(prev!=null){const ok=nums.filter(n=>n>=prev&&n<=prev+1500).sort((a,b)=>a-b);if(ok.length)return {v:ok[0],sure:true};}
-  const best=runs.sort((a,b)=>b.length-a.length)[0];return {v:Number(best),sure:prev==null};
+/* Votes across all reads. Numbers that fit the last reading and the digit count win. */
+function pickVotes(votes,prev){
+  if(!votes.size)return null;
+  let best=null;
+  for(const [v,o] of votes){let s=o.n*2+o.conf/50+(o.lenOk?1.5:0);const n=Number(v);
+    if(prev!=null){if(n>=prev&&n<=prev+1500)s+=4;else s-=3;}
+    if(!best||s>best.s)best={v:n,s,o};}
+  const sure=prev!=null?(best.v>=prev&&best.v<=prev+1500&&(best.o.n>=2||best.o.lenOk)):(best.o.n>=2&&best.o.lenOk);
+  return {v:best.v,sure};
 }
-async function readMeter(crop,prev){
+function addVotes(votes,text,conf,nDigits){
+  const runs=new Set();
+  (String(text).replace(/[^\d\n ]/g,'').replace(/ (?=\d)/g,'').match(/\d{3,7}/g)||[]).forEach(r=>{runs.add(r);if(r.length>4)runs.add(r.slice(0,-1));});
+  runs.forEach(r=>{const k=String(Number(r));const o=votes.get(k)||{n:0,conf:0,lenOk:false};o.n++;o.conf=Math.max(o.conf,conf||0);
+    if(nDigits&&Math.abs(r.length-nDigits)<=1)o.lenOk=true;votes.set(k,o);});
+}
+async function readMeter(crops,prev){
+  if(!Array.isArray(crops))crops=[crops];
   const w=await Promise.race([warmOCR(),new Promise((_,j)=>setTimeout(()=>j('slow'),30000))]);
-  const texts=[];
-  for(const inv of [false,true]){const r=await w.recognize(prep(crop,inv));texts.push(r.data.text);const p=pickReading(texts,prev);if(p&&p.sure)return p;}
-  return pickReading(texts,prev);
+  const votes=new Map();
+  for(const crop of crops){
+    let strips=[];try{strips=meterStrips(crop);}catch(e){}
+    for(const s of strips){const r=await w.recognize(s.c);addVotes(votes,r.data.text,r.data.confidence,s.n);
+      const p=pickVotes(votes,prev);if(p&&p.sure&&votes.get(String(p.v)).n>=2)return p;}
+    const p=pickVotes(votes,prev);if(p&&p.sure)return p;
+  }
+  if(!votes.size)for(const inv of [false,true]){const r=await w.recognize(prep(crops[0],inv));addVotes(votes,r.data.text,r.data.confidence,0);}
+  return pickVotes(votes,prev);
 }
 
 /* ================= GPS ================= */
@@ -1006,25 +1101,29 @@ $('#c-agree').onclick=()=>NATIVE.requestAll();
   setTimeout(()=>{ if(!ev&&!document.getElementById('inst-bar'))
     bar('To install: tap ⋮ menu, then "Add to Home screen"',null,null); },6000);
 })();
-/* App updates: show a "New version" bar instead of waiting for the app to be closed twice */
-function showUpdateBar(onTap){
-  if(document.getElementById('upd-bar'))return;
-  const b=document.createElement('div');b.id='upd-bar';b.setAttribute('role','alert');
-  b.style.cssText='position:fixed;left:12px;right:12px;top:12px;z-index:9999;background:#0369A1;color:#fff;border-radius:10px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;font:600 15px/1.3 sans-serif;box-shadow:0 6px 18px rgba(15,23,42,.35)';
-  b.innerHTML='<span>New version of the app is ready</span><button style="min-height:44px;padding:0 16px;border:0;border-radius:8px;background:#fff;color:#0F172A;font:700 15px sans-serif">Update now</button>';
-  b.querySelector('button').onclick=()=>{b.querySelector('button').textContent='Updating…';onTap();};
-  document.body.appendChild(b);
+/* Updates install by themselves at a safe moment: when the app is opened, or when it goes to the background,
+   never while a photo is being reviewed or something is being typed. */
+function safeToUpdate(){
+  if(['review','setup','consent'].includes(VIEW))return false;
+  const busy=[...document.querySelectorAll('textarea,input[type=text],input:not([type])')].some(e=>e.offsetParent&&e.value.trim());
+  return !busy&&!(document.activeElement&&/INPUT|TEXTAREA/.test(document.activeElement.tagName));
 }
-window.onAhujaUpdate=()=>showUpdateBar(()=>{try{NATIVE.reloadApp()}catch(e){location.reload()}});
+let PENDING_UPD=null;
+function tryUpdate(){if(PENDING_UPD&&safeToUpdate()){const f=PENDING_UPD;PENDING_UPD=null;f();}}
+window.onAhujaUpdate=()=>{PENDING_UPD=()=>{try{NATIVE.reloadApp()}catch(e){location.reload()}};if(document.visibilityState==='hidden'||OPENED_AT>Date.now()-8000)tryUpdate();};
+const OPENED_AT=Date.now();
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')tryUpdate();});
 if('serviceWorker' in navigator&&!NATIVE){
   let reloading=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(reloading)return;reloading=true;location.reload();});
   navigator.serviceWorker.register('sw.js').then(reg=>{
-    const offer=w=>showUpdateBar(()=>w.postMessage({type:'SKIP_WAITING'}));
-    if(reg.waiting&&navigator.serviceWorker.controller)offer(reg.waiting);
+    const queue=w=>{PENDING_UPD=()=>w.postMessage({type:'SKIP_WAITING'});
+      if(document.visibilityState==='hidden'||Date.now()-OPENED_AT<8000)tryUpdate();};
+    if(reg.waiting&&navigator.serviceWorker.controller)queue(reg.waiting);
     reg.addEventListener('updatefound',()=>{const w=reg.installing;if(!w)return;
-      w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)offer(w);});});
+      w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)queue(w);});});
     const check=()=>reg.update().catch(()=>{});
+    check();
     document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')check();});
     setInterval(check,30*60*1000);
   }).catch(()=>{});
