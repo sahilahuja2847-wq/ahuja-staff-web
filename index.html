@@ -961,7 +961,8 @@ $('#s-save').onclick=async()=>{
   if(!hasServer()||!navigator.onLine)return toast('Internet needed once to register your number');
   try{
     const j=await(await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'register',emp:{name,phone}})})).json();
-    if(!j.ok)return toast(j.error||'Could not register');
+    // 'Wrong PIN' / 'Unknown action' come from an older server that has no staff registration yet: let the person in.
+    if(!j.ok&&j.error!=='Wrong PIN'&&j.error!=='Unknown action')return toast(j.error||'Could not register');
   }catch(e){return toast('Could not reach server. Try again');}
   PROFILE={name,phone};await setMeta('profile',PROFILE);boot();
 };
