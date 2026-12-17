@@ -596,12 +596,29 @@ $('#rv-save').onclick=async()=>{
   if(!GPS.lat)ex.push('Location not captured');
   if(GPS.lat&&OFFICE.lat==null)ex.push('Office location not set');
   if(R.prev!=null&&meter<R.prev)ex.push(`Meter lower than last (${R.prev})`);
+  if(STEP==='LEAVE'){const inP=todayOf(ps).find(p=>p.type==='IN');
+    if(inP&&now-inP.ts<60*60000)ex.push(`Left ${Math.round((now-inP.ts)/60000)} min after Check In`+(EARLY_REASON?' – reason: '+EARLY_REASON:''));}
+  // Same step twice today is never saved again
+  if(todayOf(ps).some(p=>p.type===STEP)){$('#rv-save').disabled=false;toast(`${TYPES[STEP].t} is already saved for today`);return showDone(todayOf(ps).find(p=>p.type===STEP),true);}
   if(R.prev!=null&&meter-R.prev>400)ex.push(`Meter jumped ${meter-R.prev} km`);
   const edited=R.ocr!==String(meter);
   const photo=stamp(R.full,[`${PROFILE.name} · ${TYPES[STEP].t}`,`${new Date(now).toLocaleString('en-IN')} · Meter ${meter}${edited?' (typed)':''}`,GPS.lat?`${GPS.lat.toFixed(5)}, ${GPS.lng.toFixed(5)}${R.dist!=null?' · '+fmtDist(R.dist)+' from office':''}`:'No GPS']);
-  const p={id:uid(),emp:PROFILE.name,phone:PROFILE.phone,type:STEP,ts:now,lat:GPS.lat??null,lng:GPS.lng??null,acc:GPS.acc??null,dist:R.dist??null,atOffice:GPS.lat?R.atOffice:null,meter,ocr:R.ocr,edited,note:$('#rv-note').value.trim(),exception:ex.join(' | '),photo,device:deviceTag(),synced:false};
+  const p={id:uid(),emp:PROFILE.name,phone:PROFILE.phone,type:STEP,ts:now,lat:GPS.lat??null,lng:GPS.lng??null,acc:GPS.acc??null,dist:R.dist??null,atOffice:GPS.lat?R.atOffice:null,meter,ocr:R.ocr,edited,note:$('#rv-note').value.trim(),exception:ex.join(' | '),photo,device:deviceTag(),synced:false};EARLY_REASON='';
   await putPunch(p);requestSync();if(p.type==='LEAVE'&&NATIVE)NATIVE.markEveningDone(dateKey(now));showDone(p,false);
 };
+let EARLY_REASON='';
+function leaveEarly(inP){
+  const mins=Math.round((Date.now()-inP.ts)/60000);
+  if(mins<60){
+    const r=prompt(`You checked in only ${mins} min ago.\nIf you are really leaving work now, write the reason:`);
+    if(!r||r.trim().length<3)return toast('Not saved. Leaving Work needs a reason this early.');
+    EARLY_REASON=r.trim();
+  }else{
+    if(!confirm('Take the Leaving Work photo now? Do this only when you finish work for the day.'))return;
+    EARLY_REASON='';
+  }
+  openCam('LEAVE');
+}
 async function showDone(p,alreadyDone){
   stopCam();
   const days=groupDays(await allPunches());const d=days[days.length-1];
@@ -611,7 +628,12 @@ async function showDone(p,alreadyDone){
   $('#done-km').textContent=d?d.km:0;$('#done-h').textContent=d?fmtH(d.hours):'—';
   const b=$('#done-next');
   if(p.type==='LEAVE'){b.textContent='Done for today';b.className='btn ghost';b.onclick=()=>go('mine');}
-  else{b.textContent='Leaving early 📷';b.className='btn ghost';b.onclick=()=>openCam('LEAVE');}
+  else{b.textContent='See my KMs';b.className='btn ghost';b.onclick=()=>go('mine');}
+  // Leaving early is a small link, and needs a reason if it is soon after Check In
+  let le=$('#done-early');
+  if(!le){le=document.createElement('button');le.id='done-early';le.style.cssText='display:block;margin:18px auto 0;min-height:44px;padding:0 12px;background:none;border:0;color:#475569;text-decoration:underline;font:600 14px "Open Sans",sans-serif';b.after(le);}
+  le.hidden=p.type==='LEAVE';le.textContent='Leaving work early?';
+  le.onclick=()=>leaveEarly(p);
   go('done');
 }
 
