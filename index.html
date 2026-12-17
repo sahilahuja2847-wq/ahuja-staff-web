@@ -573,7 +573,7 @@ function showLoc(){
 async function review(full,crop){
   stopCam();
   const ps=(await allPunches()).sort((a,b)=>b.ts-a.ts);const prev=ps.find(p=>p.meter!=null)?.meter??null;
-  R={full,prev,ocr:'',typed:false};
+  R={full,prev,ocr:'',typed:false,noRead:false};
   $('#rv-title').textContent=TYPES[STEP].t;$('#rv-img').src=full.toDataURL('image/jpeg',.7);
   const m=$('#rv-meter');m.value='';m.placeholder='…';$('#rv-note').value='';
   allPosts().then(all=>{const sites=[...new Set(all.map(x=>x.site).filter(Boolean))];$('#site-list').innerHTML=sites.map(x=>'<option value="'+esc(x)+'">').join('');}).catch(()=>{});
@@ -581,10 +581,17 @@ async function review(full,crop){
   go('review');showLoc();
   try{
     const r=await readMeter(crop,prev);
-    if(r){R.ocr=String(r.v);if(!R.typed)m.value=r.v;$('#rv-ocr').innerHTML=r.sure?'✓ Read from photo. Check it matches the meter.':'⚠ Check this number carefully — correct it if wrong.';}
-    else{$('#rv-ocr').textContent='Could not read photo. Type the reading.';m.placeholder='Type reading';}
-  }catch(e){$('#rv-ocr').textContent='Could not read photo. Type the reading.';m.placeholder='Type reading';}
+    if(r){R.ocr=String(r.v);NOREAD=0;if(!R.typed)m.value=r.v;$('#rv-ocr').innerHTML=r.sure?'✓ Read from photo. Check it matches the meter.':'⚠ Check this number carefully — correct it if wrong.';}
+    else noMeter();
+  }catch(e){noMeter();}
   validate();
+}
+let NOREAD=0;
+function noMeter(){
+  R.noRead=true;NOREAD++;
+  const m=$('#rv-meter');
+  if(NOREAD<2){$('#rv-ocr').innerHTML='⚠ No meter numbers found in this photo. Tap <b>Retake</b>, come close and keep only the km numbers in the box.';m.placeholder='Retake photo first';}
+  else{$('#rv-ocr').textContent='Still not readable. Type the reading — the office will check it against this photo.';m.placeholder='Type reading';}
 }
 $('#retake').onclick=()=>openCam(STEP);
 $('#rv-meter').oninput=()=>{R.typed=true;validate();};$('#rv-note').oninput=validate;
@@ -592,7 +599,9 @@ function validate(){
   $('#note-wrap').hidden=!R.outside;
   $('#note-label').innerHTML=(STEP==='IN'?'Which site are you going to?':'Which site did you leave from?')+' <span style="color:var(--offer)">(outside office)</span>';
   const v=$('#rv-meter').value.trim();
-  $('#rv-save').disabled=!(/^\d{1,7}$/.test(v)&&GPS.done&&(!R.outside||$('#rv-note').value.trim().length>1));
+  const mustRetake=R.noRead&&NOREAD<2;
+  $('#rv-meter').disabled=mustRetake;
+  $('#rv-save').disabled=mustRetake||!(/^\d{1,7}$/.test(v)&&GPS.done&&(!R.outside||$('#rv-note').value.trim().length>1));
 }
 function stamp(canvas,lines){const c=canvasOf(canvas,canvas.width,canvas.height);const x=c.getContext('2d');const fs=Math.max(16,Math.round(c.width/40)),bh=fs*1.45*lines.length+fs*.6;x.fillStyle='rgba(15,23,42,.8)';x.fillRect(0,c.height-bh,c.width,bh);x.fillStyle='#fff';x.font=`600 ${fs}px sans-serif`;lines.forEach((l,i)=>x.fillText(l,fs*.6,c.height-bh+fs*1.35*(i+1)));return c.toDataURL('image/jpeg',.62);}
 $('#rv-save').onclick=async()=>{
@@ -605,6 +614,8 @@ $('#rv-save').onclick=async()=>{
   if(!GPS.lat)ex.push('Location not captured');
   if(GPS.lat&&OFFICE.lat==null)ex.push('Office location not set');
   if(R.prev!=null&&meter<R.prev)ex.push(`Meter lower than last (${R.prev})`);
+  if(R.noRead)ex.push('No meter visible in photo – typed by hand, check photo');
+  else if(R.ocr&&R.ocr!==String(meter))ex.push(`Typed ${meter}, photo read ${R.ocr} – check photo`);
   if(STEP==='LEAVE'){const inP=todayOf(ps).find(p=>p.type==='IN');
     if(inP&&now-inP.ts<60*60000)ex.push(`Left ${Math.round((now-inP.ts)/60000)} min after Check In`+(EARLY_REASON?' – reason: '+EARLY_REASON:''));}
   // Same step twice today is never saved again
@@ -612,7 +623,7 @@ $('#rv-save').onclick=async()=>{
   if(R.prev!=null&&meter-R.prev>400)ex.push(`Meter jumped ${meter-R.prev} km`);
   const edited=R.ocr!==String(meter);
   const photo=stamp(R.full,[`${PROFILE.name} · ${TYPES[STEP].t}`,`${new Date(now).toLocaleString('en-IN')} · Meter ${meter}${edited?' (typed)':''}`,GPS.lat?`${GPS.lat.toFixed(5)}, ${GPS.lng.toFixed(5)}${R.dist!=null?' · '+fmtDist(R.dist)+' from office':''}`:'No GPS']);
-  const p={id:uid(),emp:PROFILE.name,phone:PROFILE.phone,type:STEP,ts:now,lat:GPS.lat??null,lng:GPS.lng??null,acc:GPS.acc??null,dist:R.dist??null,atOffice:GPS.lat?R.atOffice:null,meter,ocr:R.ocr,edited,note:$('#rv-note').value.trim(),exception:ex.join(' | '),photo,device:deviceTag(),synced:false};EARLY_REASON='';
+  const p={id:uid(),emp:PROFILE.name,phone:PROFILE.phone,type:STEP,ts:now,lat:GPS.lat??null,lng:GPS.lng??null,acc:GPS.acc??null,dist:R.dist??null,atOffice:GPS.lat?R.atOffice:null,meter,ocr:R.ocr,edited,note:$('#rv-note').value.trim(),exception:ex.join(' | '),photo,device:deviceTag(),synced:false};EARLY_REASON='';NOREAD=0;
   await putPunch(p);requestSync();if(p.type==='LEAVE'&&NATIVE)NATIVE.markEveningDone(dateKey(now));showDone(p,false);
 };
 let EARLY_REASON='';
@@ -1092,8 +1103,21 @@ $('#s-save').onclick=async()=>{
   }catch(e){return toast('Could not reach server. Try again');}
   PROFILE={name,phone};await setMeta('profile',PROFILE);boot();
 };
+async function cleanQuickLeaves(){
+  if(await getMeta('fix-quick-leave-1'))return;
+  const ps=await allPunches(),FIX_BEFORE=Date.parse('2026-12-17T13:15:00Z');
+  for(const l of ps.filter(p=>p.type==='LEAVE'&&p.ts<FIX_BEFORE)){
+    const inP=ps.find(p=>p.type==='IN'&&dateKey(p.ts)===dateKey(l.ts));
+    if(inP&&l.ts-inP.ts>=0&&l.ts-inP.ts<3*60000)await tx('punches','readwrite',st=>st.delete(l.id));
+  }
+  // Neeraj's 17 Dec Check In was typed as 1; the photo shows 16567 (corrected in the sheet too)
+  for(const p of ps.filter(p=>p.type==='IN'&&p.emp==='Neeraj'&&p.meter===1&&dateKey(p.ts)==='2026-12-17'))
+    await tx('punches','readwrite',st=>st.put({...p,meter:16567}));
+  await setMeta('fix-quick-leave-1',Date.now());
+}
 async function boot(){
   await setMeta('scriptUrl',CONFIG.SCRIPT_URL);
+  try{await cleanQuickLeaves();}catch(e){}
   OFFICE=(await getMeta('office'))||OFFICE;PROFILE=await getMeta('profile');
   if(NATIVE){const p=nativePerms();if(!(await getMeta('consent'))||!p.camera||!p.location)return go('consent');}
   if(!PROFILE)return go('setup');
