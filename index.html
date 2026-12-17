@@ -431,7 +431,7 @@ let OCRW=null,OCRP=null;
 function warmOCR(){if(!OCRP&&window.Tesseract)OCRP=(async()=>{const w=await Tesseract.createWorker('eng',1,{workerPath:'ocr/worker.min.js',corePath:'ocr/',langPath:'ocr/',gzip:true,workerBlobURL:false});await w.setParameters({tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:'7'});OCRW=w;return w;})().catch(e=>{OCRP=null;throw e;});return OCRP;}
 /* Grey copy of the photo strip, at most 900 px wide */
 function grayOf(src){
-  const s=Math.min(1,900/src.width),W=Math.max(1,Math.round(src.width*s)),H=Math.max(1,Math.round(src.height*s));
+  const s=Math.min(900/src.width,Math.max(1,220/src.height)),W=Math.max(1,Math.round(src.width*s)),H=Math.max(1,Math.round(src.height*s));
   const d=canvasOf(src,W,H).getContext('2d').getImageData(0,0,W,H).data,g=new Uint8Array(W*H);
   for(let i=0;i<g.length;i++)g[i]=(d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114)|0;
   return {g,W,H};
@@ -578,7 +578,7 @@ async function review(full,crop){
   const m=$('#rv-meter');m.value='';m.placeholder='…';$('#rv-note').value='';
   allPosts().then(all=>{const sites=[...new Set(all.map(x=>x.site).filter(Boolean))];$('#site-list').innerHTML=sites.map(x=>'<option value="'+esc(x)+'">').join('');}).catch(()=>{});
   $('#rv-ocr').textContent='Reading meter from photo…';
-  go('review');showLoc();
+  go('review');if(OFFICE.lat==null)await loadOffice();showLoc();
   try{
     const r=await readMeter(crop,prev);
     if(r){R.ocr=String(r.v);NOREAD=0;if(!R.typed)m.value=r.v;$('#rv-ocr').innerHTML=r.sure?'✓ Read from photo. Check it matches the meter.':'⚠ Check this number carefully — correct it if wrong.';}
@@ -680,6 +680,13 @@ async function updateNet(){
   ['#net','#net2'].forEach(s=>{const n=$(s);n.className='pill '+(navigator.onLine?'on':'off');n.textContent=(navigator.onLine?'Online':'Offline')+(pend?` · ${pend} to send`:' · sent');});
 }
 async function requestSync(){try{const r=await navigator.serviceWorker?.ready;if(r&&'sync' in r)await r.sync.register('punch-sync');}catch(e){}syncNow();}
+async function loadOffice(){
+  if(!navigator.onLine||!hasServer())return;
+  try{const ac=new AbortController(),t=setTimeout(()=>ac.abort(),8000);
+    const j=await(await fetch(CONFIG.SCRIPT_URL+'?action=settings',{signal:ac.signal})).json();clearTimeout(t);
+    if(j.ok&&j.office?.lat!=null){OFFICE=j.office;await setMeta('office',OFFICE);}
+  }catch(e){}
+}
 async function syncNow(){
   updateNet();if(syncing||!navigator.onLine||!hasServer())return;syncing=true;
   try{
@@ -687,9 +694,8 @@ async function syncNow(){
       const {synced,...body}=p;const j=await(await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'punch',p:body})})).json();
       if(!j.ok)throw new Error(j.error);p.synced=true;await putPunch(p);
     }
+    await loadOffice();
     await syncPosts(); await pullGroup(); await pullChats();
-    const j=await(await fetch(CONFIG.SCRIPT_URL+'?action=settings')).json();
-    if(j.ok&&j.office?.lat!=null){OFFICE=j.office;await setMeta('office',OFFICE);}
   }catch(e){console.warn(e);}
   syncing=false;updateNet();
   const old=Date.now()-30*DAY;for(const p of await allPunches())if(p.synced&&p.photo&&p.ts<old){delete p.photo;await putPunch(p);}
@@ -1118,7 +1124,7 @@ async function cleanQuickLeaves(){
 async function boot(){
   await setMeta('scriptUrl',CONFIG.SCRIPT_URL);
   try{await cleanQuickLeaves();}catch(e){}
-  OFFICE=(await getMeta('office'))||OFFICE;PROFILE=await getMeta('profile');
+  OFFICE=(await getMeta('office'))||OFFICE;PROFILE=await getMeta('profile');loadOffice();
   if(NATIVE){const p=nativePerms();if(!(await getMeta('consent'))||!p.camera||!p.location)return go('consent');}
   if(!PROFILE)return go('setup');
   if(NATIVE)NATIVE.setProfile(PROFILE.name,PROFILE.phone,CONFIG.SCRIPT_URL);
