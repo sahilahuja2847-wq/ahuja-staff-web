@@ -90,7 +90,7 @@ a{color:var(--blue);font-weight:600}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
   #g-feed a,#t-msgs a{word-break:break-all}
   /* room for the bottom navigation on non-camera screens */
-  #v-group .wrap,#v-chats .wrap,#v-thread .wrap,#v-leads .wrap{padding-bottom:96px}
+  #v-group .wrap,#v-repl .wrap,#v-chats .wrap,#v-thread .wrap,#v-leads .wrap{padding-bottom:96px}
 </style>
 </head>
 <body>
@@ -250,10 +250,38 @@ a{color:var(--blue);font-weight:600}
   </div>
 </section>
 
+<section id="v-repl" hidden>
+  <div class="top"><b>Replacements</b><span><button class="link" style="color:#fff;min-height:36px" id="r-toggle">Register</button></span></div>
+  <div id="r-chat">
+    <div id="r-feed" style="background:#E5DDD5;height:calc(100dvh - 210px);overflow:auto;padding:10px 12px"></div>
+    <div style="display:flex;gap:6px;align-items:flex-end;padding:8px 10px 70px;background:#F0F2F5">
+      <button class="btn ghost" id="r-scanbtn" aria-label="Scan serial" style="min-height:46px;width:46px;padding:0;border-radius:50%;flex:none">📷</button>
+      <textarea id="r-in" rows="1" placeholder="Type serial or answer" style="flex:1;border-radius:20px;padding:10px 14px;border:1px solid #CBD5E1;font:inherit;resize:none;background:#fff"></textarea>
+      <button class="btn" id="r-send" style="min-height:46px;width:46px;padding:0;border-radius:50%;flex:none">➤</button></div>
+  </div>
+  <div id="r-reg" class="wrap" hidden style="padding-bottom:96px">
+    <input id="r-q" placeholder="Search serial, item, customer or vendor">
+    <div id="r-chips" style="display:flex;gap:6px;margin:10px 0;flex-wrap:wrap"></div>
+    <div id="r-list"></div>
+    <button class="btn ghost" id="r-share" style="margin-top:8px">Share pending list</button>
+  </div>
+  <div id="r-scan" hidden style="position:fixed;inset:0;z-index:30;background:#0F172A;color:#fff;display:flex;flex-direction:column">
+    <div class="stepbar"><h2 style="font-size:20px">Scan serial number</h2><div class="n" id="r-scanmsg">Point at the barcode or serial sticker</div></div>
+    <div class="viewer" style="aspect-ratio:auto;flex:1;max-height:none"><video id="r-video" playsinline muted></video>
+      <div style="position:absolute;left:8%;right:8%;top:40%;height:20%;border:3px solid var(--sky);border-radius:10px;box-shadow:0 0 0 9999px rgba(15,23,42,.45)"></div></div>
+    <div class="row" style="padding:12px 12px calc(12px + env(safe-area-inset-bottom));gap:8px">
+      <button class="btn ghost small" id="r-scanclose" style="flex:1">Close</button>
+      <button class="btn small" id="r-ocr" style="flex:1">Read text</button>
+      <button class="btn ghost small" id="r-photo" style="flex:1">Photo</button></div>
+    <input type="file" id="r-file" accept="image/*" capture="environment" hidden>
+  </div>
+</section>
+
 <nav id="bnav" hidden style="position:fixed;left:0;right:0;bottom:0;z-index:12;display:flex;justify-content:space-around;background:#fff;border-top:1px solid var(--line);padding:6px 0 calc(6px + env(safe-area-inset-bottom))">
   <button data-v="cam" style="flex:1;border:0;background:none;font:inherit;font-weight:700;min-height:48px">🕒<br>Attendance</button>
   <button data-v="group" style="flex:1;border:0;background:none;font:inherit;font-weight:700;min-height:48px">👥<br>Group</button>
   <button data-v="chats" style="flex:1;border:0;background:none;font:inherit;font-weight:700;min-height:48px">💬<br>Chats</button>
+  <button data-v="repl" style="flex:1;border:0;background:none;font:inherit;font-weight:700;min-height:48px">🔁<br>Replace</button>
   <button data-v="leads" style="flex:1;border:0;background:none;font:inherit;font-weight:700;min-height:48px">📋<br>Leads</button>
 </nav>
 
@@ -272,6 +300,7 @@ a{color:var(--blue);font-weight:600}
         <button data-t="adv">Advances</button>
         <button data-t="staff">Staff</button>
         <button data-t="rep">Reports</button>
+        <button data-t="repl">Replacements</button>
         <button data-t="set">Settings</button>
       </div>
       <div class="nav" id="o-nav"><button class="btn ghost small" id="o-prev">‹</button><h2 id="o-title"></h2><button class="btn ghost small" id="o-next">›</button></div>
@@ -359,8 +388,8 @@ let PROFILE=null,OFFICE={lat:null,lng:null,radius:200},STEP='IN',STREAM=null,R={
 let VIEW='';
 function go(v){
   VIEW=v;
-  ['consent','setup','cam','review','done','mine','owner','group','leads','chats','thread'].forEach(x=>$('#v-'+x).hidden=x!==v);
-  if(v!=='cam')stopCam();
+  ['consent','setup','cam','review','done','mine','owner','group','leads','chats','thread','repl'].forEach(x=>$('#v-'+x).hidden=x!==v);
+  if(v!=='cam')stopCam(); if(v!=='repl'&&typeof closeScan==='function')closeScan();
   if(typeof navBar==='function')navBar(v);
   if(v==='mine')renderMine(); if(v==='owner'&&OWNER.pin)loadOwner();
   window.scrollTo(0,0); updateNet();
@@ -726,7 +755,7 @@ setInterval(syncNow,60000);
 const OWNER={pin:null,tab:'salary',off:0,data:null};
 async function api(body){return (await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify({...body,pin:OWNER.pin})})).json();}
 $('#pin-go').onclick=()=>{OWNER.pin=$('#pin').value.trim();loadOwner();};
-$('#otabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{OWNER.tab=b.dataset.t;OWNER.off=0;$('#otabs').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));renderOwner();});
+$('#otabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{if(b.dataset.t==='repl'){RMODE='reg';go('repl');renderRepl();return;}OWNER.tab=b.dataset.t;OWNER.off=0;$('#otabs').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));renderOwner();});
 $('#o-prev').onclick=()=>{OWNER.off--;loadOwner();};$('#o-next').onclick=()=>{if(OWNER.off<0){OWNER.off++;loadOwner();}};
 function range(){return OWNER.tab==='days'?[weekStart(OWNER.off),weekStart(OWNER.off+1)]:[monthStart(OWNER.off),monthStart(OWNER.off+1)];}
 async function loadOwner(){
@@ -866,7 +895,7 @@ function parsePost(text,cat0){
 async function renderGroup(){
   paintAlerts();
   const me=PROFILE?.name||'', q=($('#g-q')?.value||'').trim().toLowerCase();
-  let ps=(await allPosts()).sort((a,b)=>a.ts-b.ts).slice(-300);
+  let ps=(await allPosts()).filter(p=>!isRepl(p)).sort((a,b)=>a.ts-b.ts).slice(-300);
   if(q)ps=ps.filter(p=>[p.text,p.emp,p.site,p.cat].join(' ').toLowerCase().includes(q));
   if(!ps.length){$('#g-feed').innerHTML='<p style="text-align:center;color:#475569;margin-top:30px">'+(q?'No messages found':'No messages yet. Say hello to the team.')+'</p>';return;}
   let out='', lastDay='';
@@ -906,7 +935,7 @@ async function pullGroup(){
   const j=await(await fetch(CONFIG.SCRIPT_URL+'?action=groups')).json(); if(!j.ok)return;
   const have=new Set((await allPosts()).map(p=>p.id));
   for(const p of j.posts) if(!have.has(p.id)) await putPost({...p,synced:true});
-  renderGroup();
+  renderGroup(); if(VIEW==='repl')renderRepl();
 }
 /* ================= OWNER REPORTS: next-day report + site billing ================= */
 function siteBill(posts){
@@ -1111,11 +1140,199 @@ window.onAhujaLocation=async(lat,lng,accOrErr)=>{
 /* Bottom navigation for the non-camera screens */
 function navBar(v){
   const bn=$('#bnav'); if(!bn)return;
-  const show=['group','chats','thread','leads'].includes(v);
+  const show=['group','chats','thread','leads','repl'].includes(v);
   bn.hidden=!show;
   bn.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===v||(v==='thread'&&b.dataset.v==='chats'))));
 }
-document.querySelectorAll('#bnav button').forEach(b=>b.onclick=()=>{const v=b.dataset.v;if(v==='cam')openCam();else if(v==='group'){go('group');renderGroup();}else if(v==='chats'){go('chats');renderChats();}else if(v==='leads'){go('leads');renderLeads();}});
+document.querySelectorAll('#bnav button').forEach(b=>b.onclick=()=>{const v=b.dataset.v;if(v==='cam')openCam();else if(v==='group'){go('group');renderGroup();}else if(v==='chats'){go('chats');renderChats();}else if(v==='leads'){go('leads');renderLeads();}else if(v==='repl'){go('repl');renderRepl();}});
+
+/* ================= REPLACEMENTS (serial register, chat style) =================
+   Stored as group posts (cat 'replacement') whose text carries "Key: value" lines,
+   so the existing server keeps them with no change and every phone gets them. */
+const RTAG='🔁 Replacement';
+const ST={SENT:'Sent to vendor',MOVED:'Moved ahead',BACK:'Back from vendor',GIVEN:'Given to customer'};
+const isRepl=p=>p.cat==='replacement'||String(p.text||'').startsWith(RTAG);
+const normSN=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9\-\/]/g,'');
+function replFields(text){const f={};String(text).split('\n').forEach(l=>{const m=l.match(/^\s*([A-Za-z ]+):\s*(.+)$/);if(m)f[m[1].trim().toLowerCase()]=m[2].trim();});return f;}
+async function replRegister(){
+  const ps=(await allPosts()).filter(isRepl).sort((a,b)=>a.ts-b.ts), R=new Map();
+  ps.forEach(p=>{
+    const f=replFields(p.text), st=(String(p.text).split('\n')[0].split('·')[1]||'').trim(), sn=normSN(f.serial); if(!sn)return;
+    let r=R.get(sn);
+    if(!r||(st===ST.SENT&&r.status===ST.GIVEN)){r={serial:sn,item:'',customer:'',chain:[],status:'',hist:[]};R.set(sn,r);}
+    if(f.item)r.item=f.item; if(f.customer)r.customer=f.customer; if(f['new serial'])r.newSerial=normSN(f['new serial']);
+    if(f.vendor&&r.chain[r.chain.length-1]!==f.vendor)r.chain.push(f.vendor);
+    if(st===ST.SENT)r.sentTs=p.ts;
+    if(st)r.status=st; r.ts=p.ts; r.hist.push({ts:p.ts,emp:p.emp,status:st,vendor:f.vendor||'',note:f.note||''});
+  });
+  return [...R.values()].sort((a,b)=>b.ts-a.ts);
+}
+const holder=r=>r.chain[r.chain.length-1]||'';
+/* Saved names: every vendor, customer and item ever typed is offered again next time */
+async function replNames(){
+  const reg=await replRegister(), saved=(await getMeta('replNames'))||{vendor:[],customer:[],item:[]};
+  const add=(k,v)=>{if(v&&!saved[k].some(x=>x.toLowerCase()===v.toLowerCase()))saved[k].push(v);};
+  reg.forEach(r=>{r.chain.forEach(v=>add('vendor',v));add('customer',r.customer);add('item',r.item);});
+  return saved;
+}
+async function rememberName(k,v){const s=(await getMeta('replNames'))||{vendor:[],customer:[],item:[]};if(v&&!s[k].some(x=>x.toLowerCase()===v.toLowerCase())){s[k].unshift(v);await setMeta('replNames',s);}}
+
+/* ---- the chat helper ---- */
+let RB={step:'serial',d:{}}, RMODE='chat', RF='open';
+const BOT={
+  serial:()=>'Scan the serial number with 📷, or type it.',
+  item:()=>'Which item and company? (e.g. Prama 2MP dome camera)',
+  customer:()=>'Whose replacement is it? Type the customer / party name.',
+  vendor:()=>'Which vendor or purchase party is it going to?',
+  open:r=>`Serial ${r.serial} is with ${holder(r)||'vendor'} (${r.status}). What's the update?`,
+  moved:r=>`${holder(r)} sent it further. To which vendor?`,
+  newsn:()=>'Serial of the new piece? Scan 📷, type it, or tap Same serial.',
+  given:r=>`Give it to ${r.customer||'the customer'}?`,
+};
+function chipsFor(step,names){
+  const v=$('#r-in').value.trim().toLowerCase();
+  const pick=k=>names[k].filter(x=>!v||x.toLowerCase().includes(v)).slice(0,8);
+  if(step==='item')return [...pick('item'),'Skip'];
+  if(step==='customer')return pick('customer');
+  if(step==='vendor'||step==='moved')return pick('vendor');
+  if(step==='open')return [ST.BACK,ST.MOVED,'Cancel'];
+  if(step==='newsn')return ['Same serial','Skip'];
+  if(step==='given')return ['Yes, given','Not yet'];
+  return [];
+}
+function bubble(p,me){
+  const mine=p.emp===me;
+  return '<div style="max-width:82%;margin:4px 0;'+(mine?'margin-left:auto;background:#DCF8C6':'margin-right:auto;background:#FFFFFF')+';border-radius:10px;padding:6px 9px;box-shadow:0 1px 1px rgba(0,0,0,.08)">'
+    +(mine?'':'<div style="font-size:13px;font-weight:700;color:#075E54">'+esc(p.emp)+'</div>')
+    +'<div style="white-space:pre-wrap;word-break:break-word">'+esc(p.text)+'</div>'
+    +'<div style="font-size:11px;color:#667781;text-align:right;margin-top:2px">'+fmtD(p.ts)+' '+fmtT(p.ts)+(p.synced?'':' · not sent')+'</div></div>';
+}
+async function renderRepl(){
+  $('#r-toggle').textContent=RMODE==='chat'?'Register':'Chat';
+  $('#r-chat').hidden=RMODE!=='chat'; $('#r-reg').hidden=RMODE==='chat';
+  if(RMODE==='reg')return renderReplReg();
+  const me=PROFILE?.name||'', ps=(await allPosts()).filter(isRepl).sort((a,b)=>a.ts-b.ts).slice(-150);
+  const names=await replNames(), cur=RB.d.rec;
+  const q=BOT[RB.step](cur||{}), chips=chipsFor(RB.step,names);
+  $('#r-feed').innerHTML=(ps.length?ps.map(p=>bubble(p,me)).join(''):'<p style="text-align:center;color:#475569;margin-top:20px">No replacements yet.</p>')
+    +'<div style="max-width:86%;margin:8px 0;background:#E0F2FE;color:#075985;border-radius:10px;padding:8px 10px;font-weight:600">🤖 '+esc(q)
+    +(chips.length?'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'+chips.map(c=>'<button class="pill" data-chip="'+esc(c)+'" style="background:#fff;color:#0369A1;border:1.5px solid #0369A1;min-height:36px">'+esc(c)+'</button>').join('')+'</div>':'')+'</div>';
+  $('#r-feed').querySelectorAll('[data-chip]').forEach(b=>b.onclick=()=>replAnswer(b.dataset.chip));
+  $('#r-feed').scrollTop=1e9;
+}
+/* pull serial, customer, vendor and item out of one typed line, e.g.
+   "Prama 2MP dome serial AB12345 from Kunal to Sri Natraj" */
+function parseRepl(t){
+  const o={}; const sm=t.match(/(?:s\/?n|serial(?:\s*no\.?)?)\s*[:#.\-]?\s*([A-Za-z0-9\-\/]{4,})/i);
+  if(sm)o.serial=normSN(sm[1]); else if(/^[A-Za-z0-9\-\/]{5,}$/.test(t.trim())&&/\d/.test(t))o.serial=normSN(t);
+  const cm=t.match(/\b(?:from|customer|party)\s+([A-Za-z][\w .&]{1,40}?)(?=\s+(?:to|vendor|serial|s\/n)\b|[,.]|$)/i); if(cm)o.customer=cm[1].trim();
+  const vm=t.match(/\b(?:to|vendor|supplier)\s+([A-Za-z][\w .&]{1,40}?)(?=\s+(?:from|customer|party|serial|s\/n)\b|[,.]|$)/i); if(vm)o.vendor=vm[1].trim();
+  if(sm){const it=t.slice(0,sm.index).replace(/^\s*replacement\s*/i,'').replace(/[,\-:]+\s*$/,'').trim(); if(it.length>1)o.item=it;}
+  return o;
+}
+async function postRepl(status,f){
+  if(!PROFILE)return toast('Set up the app first');
+  const lines=[RTAG+' · '+status,...Object.entries(f).filter(([,v])=>v).map(([k,v])=>k+': '+v)];
+  await putPost({id:uid(),ts:Date.now(),emp:PROFILE.name,text:lines.join('\n'),cat:'replacement',site:f.Customer||'',items:[],synced:false});
+  if(NATIVE&&NATIVE.vibrate)try{NATIVE.vibrate(30)}catch(e){}
+  syncNow();
+}
+const reset=()=>{RB={step:'serial',d:{}};};
+async function replAnswer(raw){
+  const t=String(raw||'').trim(); if(!t)return; $('#r-in').value='';
+  if(/^(cancel|not yet)$/i.test(t)){reset();return renderRepl();}
+  const d=RB.d, reg=await replRegister();
+  if(RB.step==='serial'){
+    const o=parseRepl(t); if(!o.serial){toast('No serial found. Type or scan the serial');return renderRepl();}
+    const r=reg.find(x=>x.serial===o.serial||x.newSerial===o.serial);
+    if(r&&r.status!==ST.GIVEN){d.rec=r;RB.step=r.status===ST.BACK?'given':'open';return renderRepl();}
+    Object.assign(d,o); RB.step=d.item?(d.customer?(d.vendor?'save':'vendor'):'customer'):'item';
+  }
+  else if(RB.step==='item'){d.item=/^skip$/i.test(t)?'':t; RB.step=d.customer?(d.vendor?'save':'vendor'):'customer';}
+  else if(RB.step==='customer'){d.customer=t; RB.step=d.vendor?'save':'vendor';}
+  else if(RB.step==='vendor'){d.vendor=t; RB.step='save';}
+  else if(RB.step==='open'){
+    if(t===ST.BACK){RB.step='newsn';} else if(t===ST.MOVED){RB.step='moved';} else {toast('Tap one of the options');}
+    return renderRepl();
+  }
+  else if(RB.step==='moved'){const r=d.rec; await rememberName('vendor',t);
+    await postRepl(ST.MOVED,{Serial:r.serial,Vendor:t,Note:'from '+holder(r)}); toast('Now with '+t); reset(); return renderRepl();}
+  else if(RB.step==='newsn'){const r=d.rec, ns=/^skip$/i.test(t)?'':/^same serial$/i.test(t)?r.serial:normSN(t);
+    await postRepl(ST.BACK,{Serial:r.serial,'New serial':ns!==r.serial?ns:'',Note:'from '+holder(r)}); toast('Marked back from vendor');
+    d.rec={...r,status:ST.BACK}; RB.step='given'; return renderRepl();}
+  else if(RB.step==='given'){const r=d.rec; if(/^yes/i.test(t)){await postRepl(ST.GIVEN,{Serial:r.serial,Customer:r.customer}); toast('Given to customer');} reset(); return renderRepl();}
+  if(RB.step==='save'){
+    await rememberName('vendor',d.vendor); await rememberName('customer',d.customer); if(d.item)await rememberName('item',d.item);
+    await postRepl(ST.SENT,{Serial:d.serial,Item:d.item,Customer:d.customer,Vendor:d.vendor}); toast('Replacement saved'); reset();
+  }
+  renderRepl();
+}
+$('#r-send').onclick=()=>replAnswer($('#r-in').value);
+$('#r-in').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();replAnswer($('#r-in').value);}};
+$('#r-in').oninput=()=>{clearTimeout(RB._h);RB._h=setTimeout(renderRepl,250);};  // chips narrow to saved names as you type
+$('#r-toggle').onclick=()=>{RMODE=RMODE==='chat'?'reg':'chat';renderRepl();};
+
+/* ---- register list (owner and staff both see it) ---- */
+async function renderReplReg(){
+  const reg=await replRegister(), q=$('#r-q').value.trim().toLowerCase();
+  const F={open:['Pending',r=>r.status!==ST.GIVEN],vendor:['At vendor',r=>r.status===ST.SENT||r.status===ST.MOVED],back:['Back, to give',r=>r.status===ST.BACK],done:['Given',r=>r.status===ST.GIVEN],all:['All',()=>true]};
+  $('#r-chips').innerHTML=Object.entries(F).map(([k,[l,fn]])=>`<button class="pill" data-f="${k}" style="${RF===k?'':'background:#fff;color:#334155;border:1.5px solid #CBD5E1'}">${l} ${reg.filter(fn).length}</button>`).join('');
+  $('#r-chips').querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{RF=b.dataset.f;renderReplReg();});
+  const list=reg.filter(F[RF][1]).filter(r=>!q||[r.serial,r.newSerial,r.item,r.customer,...r.chain].join(' ').toLowerCase().includes(q));
+  const days=r=>Math.floor((Date.now()-(r.sentTs||r.ts))/DAY);
+  $('#r-list').innerHTML=list.length?list.map(r=>`<div class="card" style="padding:12px">
+      <div class="row" style="justify-content:space-between"><b class="mono" style="font-size:17px">${esc(r.serial)}</b><span class="tag ${r.status===ST.GIVEN?'okc':r.status===ST.BACK?'info':'ex'}">${esc(r.status)}${r.status!==ST.GIVEN?' · '+days(r)+'d':''}</span></div>
+      ${r.item?`<div>${esc(r.item)}</div>`:''}
+      <div class="muted">Customer: <b>${esc(r.customer||'—')}</b></div>
+      <div class="muted">Vendors: ${r.chain.map(esc).join(' → ')||'—'}</div>
+      ${r.newSerial?`<div class="muted">New serial: <span class="mono">${esc(r.newSerial)}</span></div>`:''}
+      <details style="margin-top:6px"><summary class="muted" style="font-size:13px">History</summary>${r.hist.map(h=>`<div class="muted" style="font-size:13px">${fmtD(h.ts)} ${fmtT(h.ts)} · ${esc(h.emp)} · ${esc(h.status)}${h.vendor?' · '+esc(h.vendor):''}</div>`).join('')}</details>
+      ${r.status!==ST.GIVEN?`<button class="btn ghost small" data-up="${esc(r.serial)}" style="margin-top:8px">Update</button>`:''}</div>`).join(''):'<p class="muted">Nothing here.</p>';
+  $('#r-list').querySelectorAll('[data-up]').forEach(b=>b.onclick=async()=>{const r=reg.find(x=>x.serial===b.dataset.up);RB={step:r.status===ST.BACK?'given':'open',d:{rec:r}};RMODE='chat';renderRepl();});
+  $('#r-share').onclick=()=>{const t=['Ahuja Infosystems – Pending replacements',...reg.filter(F.open[1]).map(r=>`${r.serial} · ${r.item||''} · ${r.customer} · with ${holder(r)} · ${r.status} · ${days(r)}d`)].join('\n');
+    navigator.share?navigator.share({text:t}).catch(()=>{}):navigator.clipboard.writeText(t).then(()=>toast('Copied'));};
+}
+$('#r-q').oninput=()=>renderReplReg();
+
+/* ---- serial scanner: barcode first, text reading as fallback (works offline) ---- */
+let RSTREAM=null,RLOOP=0,ROCR=null;
+async function openScan(){
+  $('#r-scan').hidden=false; $('#r-scanmsg').textContent='Point at the barcode or serial sticker';
+  try{RSTREAM=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
+    const v=$('#r-video'); v.srcObject=RSTREAM; await v.play();
+    try{const tr=RSTREAM.getVideoTracks()[0],cap=tr.getCapabilities?tr.getCapabilities():{};if((cap.focusMode||[]).includes('continuous'))await tr.applyConstraints({advanced:[{focusMode:'continuous'}]});}catch(e){}
+  }catch(e){$('#r-scanmsg').textContent='Camera not available. Tap Photo.';return;}
+  if(!('BarcodeDetector' in window)){$('#r-scanmsg').textContent='Line up the serial in the box, then tap Read text';return;}
+  let bd; try{bd=new BarcodeDetector({formats:['code_128','code_39','code_93','qr_code','data_matrix','ean_13','ean_8','upc_a','itf','codabar']});}catch(e){bd=new BarcodeDetector();}
+  const id=++RLOOP;
+  const tick=async()=>{if(id!==RLOOP||!RSTREAM)return;
+    try{const r=await bd.detect($('#r-video'));const c=r.map(x=>normSN(x.rawValue)).find(x=>x.length>=4);if(c){closeScan();return replAnswer(c);}}catch(e){}
+    setTimeout(tick,250);};
+  tick();
+}
+function closeScan(){RLOOP++;if(RSTREAM){RSTREAM.getTracks().forEach(t=>t.stop());RSTREAM=null;}const s=$('#r-scan');if(s)s.hidden=true;}
+function ocrSerial(){if(!ROCR&&window.Tesseract)ROCR=(async()=>{const w=await Tesseract.createWorker('eng',1,{workerPath:'ocr/worker.min.js',corePath:'ocr/',langPath:'ocr/',gzip:true,workerBlobURL:false});
+  await w.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/:',tessedit_pageseg_mode:'6'});return w;})().catch(e=>{ROCR=null;throw e;});return ROCR;}
+function pickSerial(text){const T=String(text).toUpperCase();
+  const m=T.match(/(?:S\/?N|SERIAL(?:\s*NO)?)\s*[:#.\-]?\s*([A-Z0-9\-\/]{5,})/); if(m)return normSN(m[1]);
+  const toks=(T.match(/[A-Z0-9\-\/]{6,}/g)||[]).filter(x=>/\d/.test(x)&&/[A-Z]/.test(x)); return toks.sort((a,b)=>b.length-a.length)[0]||'';}
+async function readCanvas(c){
+  $('#r-scanmsg').textContent='Reading…';
+  try{const w=await ocrSerial(); const {data}=await w.recognize(c); const sn=pickSerial(data.text);
+    if(sn){closeScan();$('#r-in').value=sn;toast('Check the serial, then tap ➤');$('#r-in').focus();}
+    else $('#r-scanmsg').textContent='Could not read. Move closer and try again, or type it.';
+  }catch(e){$('#r-scanmsg').textContent='Text reading not ready. Type the serial instead.';}
+}
+$('#r-scanbtn').onclick=openScan;
+$('#r-scanclose').onclick=closeScan;
+$('#r-ocr').onclick=()=>{const v=$('#r-video');if(!RSTREAM||!v.videoWidth)return $('#r-file').click();
+  const W=v.videoWidth,H=v.videoHeight; readCanvas(canvasOf(v,W*.84,H*.2,W*.08,H*.4,W*.84,H*.2));};
+$('#r-photo').onclick=()=>$('#r-file').click();
+$('#r-file').onchange=e=>{const f=e.target.files[0];if(!f)return;const img=new Image(),u=URL.createObjectURL(f);
+  img.onload=async()=>{URL.revokeObjectURL(u);const W=img.naturalWidth,H=img.naturalHeight,fs=Math.min(1,1600/Math.max(W,H)),c=canvasOf(img,W*fs,H*fs,0,0,W,H);
+    if('BarcodeDetector' in window){try{const r=await new BarcodeDetector().detect(c);const sn=r.map(x=>normSN(x.rawValue)).find(x=>x.length>=4);if(sn){closeScan();return replAnswer(sn);}}catch(x){}}
+    readCanvas(c);};
+  img.src=u;e.target.value='';};
 
 /* ================= BOOT ================= */
 $('#s-save').onclick=async()=>{
