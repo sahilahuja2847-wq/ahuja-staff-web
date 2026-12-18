@@ -617,7 +617,7 @@ function validate(){
   const v=$('#rv-meter').value.trim();
   const mustRetake=!R.noBike&&R.noRead&&NOREAD<2;
   $('#rv-meter').disabled=mustRetake;
-  $('#rv-save').disabled=mustRetake||!((R.noBike||/^\d{1,7}$/.test(v))&&GPS.done&&(!R.outside||$('#rv-note').value.trim().length>1));
+  $('#rv-save').disabled=mustRetake||!((R.noBike||/^\d{1,7}$/.test(v))&&GPS.done&&(!R.outside||($('#rv-note').value.trim().length>1&&$('#rv-note').value.trim().toLowerCase()!==String(PROFILE.name).trim().toLowerCase())));
 }
 function stamp(canvas,lines){const c=canvasOf(canvas,canvas.width,canvas.height);const x=c.getContext('2d');const fs=Math.max(16,Math.round(c.width/40)),bh=fs*1.45*lines.length+fs*.6;x.fillStyle='rgba(15,23,42,.8)';x.fillRect(0,c.height-bh,c.width,bh);x.fillStyle='#fff';x.font=`600 ${fs}px sans-serif`;lines.forEach((l,i)=>x.fillText(l,fs*.6,c.height-bh+fs*1.35*(i+1)));return c.toDataURL('image/jpeg',.62);}
 $('#rv-save').onclick=async()=>{
