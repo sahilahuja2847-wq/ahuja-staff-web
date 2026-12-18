@@ -146,6 +146,7 @@ a{color:var(--blue);font-weight:600}
     <button class="shutter" id="shoot" aria-label="Click photo"></button>
     <button class="side" onclick="go('mine')">My KMs</button>
   </div>
+  <button id="nobike" style="position:absolute;left:50%;transform:translateX(-50%);bottom:calc(112px + env(safe-area-inset-bottom));z-index:12;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid rgba(255,255,255,.5);background:rgba(15,23,42,.7);color:#fff;font:600 14px 'Open Sans',sans-serif">No bike today?</button>
   <button id="evfab" hidden onclick="openCam()" style="position:fixed;right:14px;bottom:calc(120px + env(safe-area-inset-bottom));z-index:15;min-height:56px;padding:0 18px;border-radius:999px;border:0;background:var(--offer);color:#fff;font:inherit;font-weight:800;font-size:16px;box-shadow:0 6px 18px rgba(0,0,0,.35)">📷 Leaving photo</button>
 </section>
 
@@ -335,11 +336,12 @@ function groupDays(punches){
   return days.map(d=>{
     const first=d.in||d.leave||d.home,endP=d.leave||d.home,last=d.home||d.leave;
     const hours=(d.in&&endP)?(endP.ts-d.in.ts)/3600e3:null;
-    const dayKm=(d.in&&last)?Math.max(0,last.meter-d.in.meter):0;
+    const num=p=>p&&typeof p.meter==='number'&&isFinite(p.meter);
+    const dayKm=(num(d.in)&&num(last))?Math.max(0,last.meter-d.in.meter):0;
     // morning ride: home -> first check-in (from yesterday's last reading)
     let morningKm=0;
-    if(d.in&&prevLast&&d.in.ts-prevLast.ts<3*DAY){const k=d.in.meter-prevLast.meter;if(k>=0&&k<300)morningKm=k;}
-    if(last||d.in)prevLast=last||d.in;
+    if(num(d.in)&&prevLast&&d.in.ts-prevLast.ts<3*DAY){const k=d.in.meter-prevLast.meter;if(k>=0&&k<300)morningKm=k;}
+    const lastNum=[last,d.leave,d.in].find(num);if(lastNum)prevLast=lastNum;
     const ex=[],info=[];
     [d.in,d.leave,d.home].forEach(p=>{if(!p)return;(p.exception||'').split(' | ').forEach(e=>e&&ex.push(e));if(p.edited)info.push(`${TYPES[p.type].t}: meter typed by hand${p.ocr?` (photo read ${p.ocr})`:''}`);});
     if(!d.in)ex.push('No check-in');
@@ -365,7 +367,16 @@ function go(v){
 }
 
 /* ================= CAMERA ================= */
+let NOBIKE=false;
+$('#nobike').onclick=()=>setNoBike(!NOBIKE);
+async function setNoBike(on){
+  NOBIKE=on;await setMeta('nobike-'+dateKey(Date.now()),on);
+  $('#guide').hidden=on;$('#nobike').textContent=on?'I came by bike':'No bike today?';
+  $('#step-n').textContent=TYPES[STEP].n+' · '+TYPES[STEP].s+(on?' · no bike: take a selfie':'');
+  stopCam();startCam();
+}
 async function openCam(step){
+  NOBIKE=!!(await getMeta('nobike-'+dateKey(Date.now())));
   const ps=await allPunches(), t=todayOf(ps);
   if(!step){
     const nx=nextStep(ps);
@@ -375,7 +386,9 @@ async function openCam(step){
   $('#cam-who').textContent=PROFILE.name;
   $('#step-n').textContent=TYPES[STEP].n+' · '+TYPES[STEP].s;$('#step-t').textContent=TYPES[STEP].t;
   $('#step-pick').innerHTML='';
-  go('cam'); startGPS(); await startCam(); warmOCR(); updateEvening();
+  $('#guide').hidden=NOBIKE;$('#nobike').textContent=NOBIKE?'I came by bike':'No bike today?';
+  if(NOBIKE)$('#step-n').textContent+=' · no bike: take a selfie';
+  go('cam'); startGPS(); await startCam(); if(!NOBIKE)warmOCR(); updateEvening();
 }
 /* Evening reminder: after 6 pm, if today's evening (Reached Home) meter photo is not done */
 async function updateEvening(){
@@ -390,7 +403,7 @@ async function startCam(){
   if(STREAM)return;
   const v=$('#video');$('#camfail').hidden=true;
   try{
-    STREAM=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1440}},audio:false});
+    STREAM=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:NOBIKE?'user':'environment'},width:{ideal:1920},height:{ideal:1440}},audio:false});
     v.srcObject=STREAM;await v.play();
     const tr=STREAM.getVideoTracks()[0],cap=tr.getCapabilities?tr.getCapabilities():{};
     $('#torch').hidden=!cap.torch;
@@ -414,6 +427,7 @@ $('#shoot').onclick=()=>{
   const x=(br.left-vr.left-ox)/sc,y=(br.top-vr.top-oy)/sc,w=br.width/sc,h=br.height/sc;
   const fs=Math.min(1,1280/Math.max(vw,vh));
   const full=canvasOf(v,vw*fs,vh*fs,0,0,vw,vh);
+  if(NOBIKE)return review(full,[]);
   const crops=[canvasOf(v,w,h,x,y,w,h)];
   $('#shoot').disabled=true;
   let n=0;const more=()=>{if(++n<3&&STREAM){crops.push(canvasOf(v,w,h,x,y,w,h));setTimeout(more,150);}else{$('#shoot').disabled=false;review(full,crops);}};
@@ -573,12 +587,14 @@ function showLoc(){
 async function review(full,crop){
   stopCam();
   const ps=(await allPunches()).sort((a,b)=>b.ts-a.ts);const prev=ps.find(p=>p.meter!=null)?.meter??null;
-  R={full,prev,ocr:'',typed:false,noRead:false};
+  R={full,prev,ocr:'',typed:false,noRead:false,noBike:NOBIKE};
   $('#rv-title').textContent=TYPES[STEP].t;$('#rv-img').src=full.toDataURL('image/jpeg',.7);
   const m=$('#rv-meter');m.value='';m.placeholder='…';$('#rv-note').value='';
   allPosts().then(all=>{const sites=[...new Set(all.map(x=>x.site).filter(Boolean))];$('#site-list').innerHTML=sites.map(x=>'<option value="'+esc(x)+'">').join('');}).catch(()=>{});
-  $('#rv-ocr').textContent='Reading meter from photo…';
+  $('#rv-ocr').textContent=R.noBike?'No bike today — no KMs counted.':'Reading meter from photo…';
+  $('#rv-meter').hidden=R.noBike;document.querySelector('label[for=rv-meter]').hidden=R.noBike;
   go('review');if(OFFICE.lat==null)await loadOffice();showLoc();
+  if(R.noBike){validate();return;}
   try{
     const r=await readMeter(crop,prev);
     if(r){R.ocr=String(r.v);NOREAD=0;if(!R.typed)m.value=r.v;$('#rv-ocr').innerHTML=r.sure?'✓ Read from photo. Check it matches the meter.':'⚠ Check this number carefully — correct it if wrong.';}
@@ -599,30 +615,32 @@ function validate(){
   $('#note-wrap').hidden=!R.outside;
   $('#note-label').innerHTML=(STEP==='IN'?'Which site are you going to?':'Which site did you leave from?')+' <span style="color:var(--offer)">(outside office)</span>';
   const v=$('#rv-meter').value.trim();
-  const mustRetake=R.noRead&&NOREAD<2;
+  const mustRetake=!R.noBike&&R.noRead&&NOREAD<2;
   $('#rv-meter').disabled=mustRetake;
-  $('#rv-save').disabled=mustRetake||!(/^\d{1,7}$/.test(v)&&GPS.done&&(!R.outside||$('#rv-note').value.trim().length>1));
+  $('#rv-save').disabled=mustRetake||!((R.noBike||/^\d{1,7}$/.test(v))&&GPS.done&&(!R.outside||$('#rv-note').value.trim().length>1));
 }
 function stamp(canvas,lines){const c=canvasOf(canvas,canvas.width,canvas.height);const x=c.getContext('2d');const fs=Math.max(16,Math.round(c.width/40)),bh=fs*1.45*lines.length+fs*.6;x.fillStyle='rgba(15,23,42,.8)';x.fillRect(0,c.height-bh,c.width,bh);x.fillStyle='#fff';x.font=`600 ${fs}px sans-serif`;lines.forEach((l,i)=>x.fillText(l,fs*.6,c.height-bh+fs*1.35*(i+1)));return c.toDataURL('image/jpeg',.62);}
 $('#rv-save').onclick=async()=>{
   $('#rv-save').disabled=true;
-  const ps=(await allPunches()).sort((a,b)=>b.ts-a.ts);const meter=Number($('#rv-meter').value.trim());const now=Date.now();const ex=[];
+  const ps=(await allPunches()).sort((a,b)=>b.ts-a.ts);const meter=R.noBike?null:Number($('#rv-meter').value.trim());const now=Date.now();const ex=[];
+  if(R.noBike)ex.push('No bike today – no KMs');
   if(STEP==='IN'&&GPS.lat&&R.atOffice===false)ex.push('Started outside office (direct to site)');
   if(STEP==='LEAVE'&&GPS.lat&&R.atOffice===false)ex.push('Left work from outside office');
   if(STEP==='LEAVE'&&!todayOf(ps).some(p=>p.type==='IN'))ex.push('No Check In today');
   if(R.outside&&$('#rv-note').value.trim())ex.push('Site: '+$('#rv-note').value.trim());
   if(!GPS.lat)ex.push('Location not captured');
   if(GPS.lat&&OFFICE.lat==null)ex.push('Office location not set');
-  if(R.prev!=null&&meter<R.prev)ex.push(`Meter lower than last (${R.prev})`);
-  if(R.noRead)ex.push('No meter visible in photo – typed by hand, check photo');
+  if(meter!=null&&R.prev!=null&&meter<R.prev)ex.push(`Meter lower than last (${R.prev})`);
+  if(R.noBike){}
+  else if(R.noRead)ex.push('No meter visible in photo – typed by hand, check photo');
   else if(R.ocr&&R.ocr!==String(meter))ex.push(`Typed ${meter}, photo read ${R.ocr} – check photo`);
   if(STEP==='LEAVE'){const inP=todayOf(ps).find(p=>p.type==='IN');
     if(inP&&now-inP.ts<60*60000)ex.push(`Left ${Math.round((now-inP.ts)/60000)} min after Check In`+(EARLY_REASON?' – reason: '+EARLY_REASON:''));}
   // Same step twice today is never saved again
   if(todayOf(ps).some(p=>p.type===STEP)){$('#rv-save').disabled=false;toast(`${TYPES[STEP].t} is already saved for today`);return showDone(todayOf(ps).find(p=>p.type===STEP),true);}
   if(R.prev!=null&&meter-R.prev>400)ex.push(`Meter jumped ${meter-R.prev} km`);
-  const edited=R.ocr!==String(meter);
-  const photo=stamp(R.full,[`${PROFILE.name} · ${TYPES[STEP].t}`,`${new Date(now).toLocaleString('en-IN')} · Meter ${meter}${edited?' (typed)':''}`,GPS.lat?`${GPS.lat.toFixed(5)}, ${GPS.lng.toFixed(5)}${R.dist!=null?' · '+fmtDist(R.dist)+' from office':''}`:'No GPS']);
+  const edited=!R.noBike&&R.ocr!==String(meter);
+  const photo=stamp(R.full,[`${PROFILE.name} · ${TYPES[STEP].t}`,`${new Date(now).toLocaleString('en-IN')} · ${R.noBike?'No bike today':'Meter '+meter+(edited?' (typed)':'')}`,GPS.lat?`${GPS.lat.toFixed(5)}, ${GPS.lng.toFixed(5)}${R.dist!=null?' · '+fmtDist(R.dist)+' from office':''}`:'No GPS']);
   const p={id:uid(),emp:PROFILE.name,phone:PROFILE.phone,type:STEP,ts:now,lat:GPS.lat??null,lng:GPS.lng??null,acc:GPS.acc??null,dist:R.dist??null,atOffice:GPS.lat?R.atOffice:null,meter,ocr:R.ocr,edited,note:$('#rv-note').value.trim(),exception:ex.join(' | '),photo,device:deviceTag(),synced:false};EARLY_REASON='';NOREAD=0;
   await putPunch(p);requestSync();if(p.type==='LEAVE'&&NATIVE)NATIVE.markEveningDone(dateKey(now));showDone(p,false);
 };
@@ -644,7 +662,7 @@ async function showDone(p,alreadyDone){
   const days=groupDays(await allPunches());const d=days[days.length-1];
   $('#done-who').textContent=PROFILE.name;
   $('#done-t').textContent=alreadyDone?(p.type==='LEAVE'?'Day complete':'Already checked in'):`${TYPES[p.type].t} saved`;
-  $('#done-s').textContent=`${fmtT(p.ts)} · Meter ${p.meter} km · ${navigator.onLine?'Sending to office…':'Will send when internet comes'}`;
+  $('#done-s').textContent=`${fmtT(p.ts)} · ${p.meter==null?'No bike':'Meter '+p.meter+' km'} · ${navigator.onLine?'Sending to office…':'Will send when internet comes'}`;
   $('#done-km').textContent=d?d.km:0;$('#done-h').textContent=d?fmtH(d.hours):'—';
   const b=$('#done-next');
   if(p.type==='LEAVE'){b.textContent='Done for today';b.className='btn ghost';b.onclick=()=>go('mine');}
@@ -719,6 +737,8 @@ async function loadOwner(){
     const from=Math.min(range()[0],monthStart(OWNER.off))-4*DAY;
     const j=await(await fetch(`${CONFIG.SCRIPT_URL}?action=all&pin=${encodeURIComponent(OWNER.pin)}&from=${from}`)).json();
     if(!j.ok){toast(j.error||'Error');OWNER.pin=null;$('#pin-card').hidden=false;$('#owner-body').hidden=true;return;}
+    // a blank meter in the sheet (no-bike day) arrives as 0; treat it as no reading
+    (j.rows||[]).forEach(r=>{if(!r.meter&&/No bike/i.test(r.exception||''))r.meter=null;});
     $('#pin-card').hidden=true;$('#owner-body').hidden=false;OWNER.data=j;
     try{OWNER.posts=(await(await fetch(CONFIG.SCRIPT_URL+'?action=groups')).json()).posts||[];}catch(e){OWNER.posts=OWNER.posts||[];}
     if(j.settings.lat!=null){OFFICE={lat:j.settings.lat,lng:j.settings.lng,radius:j.settings.radius};await setMeta('office',OFFICE);}
@@ -761,7 +781,7 @@ function renderOwner(){
   if(T==='days'){
     B.innerHTML=names.map(n=>{const days=daysFor(n);if(!days.length)return '';
       return `<h3 style="margin:14px 0 8px">${esc(n)} · <span class="mono">${days.reduce((a,d)=>a+d.km,0)} km</span></h3>`+days.slice().reverse().map(d=>{
-        const line=(l,p)=>p?`<dt>${l}</dt><dd>${fmtT(p.ts)} · ${p.atOffice===true?'Office':p.lat?'Outside '+fmtDist(p.dist):'No GPS'}${p.lat?` <a href="${mapUrl(p)}" target="_blank" rel="noopener">map</a>`:''} · <span class="mono">${p.meter}</span>${p.photoUrl?` <a href="${esc(p.photoUrl)}" target="_blank" rel="noopener">photo</a>`:''}${p.note?` · ${esc(p.note)}`:''}</dd>`:`<dt>${l}</dt><dd class="muted">—</dd>`;
+        const line=(l,p)=>p?`<dt>${l}</dt><dd>${fmtT(p.ts)} · ${p.atOffice===true?'Office':p.lat?'Outside '+fmtDist(p.dist):'No GPS'}${p.lat?` <a href="${mapUrl(p)}" target="_blank" rel="noopener">map</a>`:''} · <span class="mono">${p.meter==null?'no bike':p.meter}</span>${p.photoUrl?` <a href="${esc(p.photoUrl)}" target="_blank" rel="noopener">photo</a>`:''}${p.note?` · ${esc(p.note)}`:''}</dd>`:`<dt>${l}</dt><dd class="muted">—</dd>`;
         return `<div class="card"><div class="row" style="justify-content:space-between"><b>${fmtD(d.ts)}</b><span class="mono">${fmtH(d.hours)} · ${d.km} km</span></div>
         <dl class="kv">${line('In',d.in)}${line('Left',d.leave)}${line('Home',d.home)}<dt>KMs</dt><dd class="mono">${d.morningKm} morning + ${d.dayKm} day = ${d.km}</dd></dl>
         ${d.ex.map(x=>`<span class="tag ex">⚠ ${esc(x)}</span>`).join('')}${d.info.map(x=>`<span class="tag info">${esc(x)}</span>`).join('')}${[...new Set([d.in,d.leave,d.home].filter(p=>p&&p.device&&p.device!=='app').map(p=>p.device))].map(x=>`<span class="tag ex">📱 ${esc(x)}</span>`).join('')}${!d.ex.length?'<span class="tag okc">✓ Normal</span>':''}</div>`;}).join('');}).join('')||'<p class="muted">No entries this week.</p>';
