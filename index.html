@@ -417,6 +417,17 @@ function ring(){
       g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+i*.35+.3);o.connect(g).connect(ac.destination);o.start(ac.currentTime+i*.35);o.stop(ac.currentTime+i*.35+.32);}
   }catch(e){}
 }
+/* Work route (Android app only): location every 5 min from Check In to Leaving Work, with a
+   notification showing the whole time. Staff are told once, in plain words, before it starts. */
+async function routeStart(checkInTs,ask){
+  if(!NATIVE||!NATIVE.startRoute)return;
+  let ok=await getMeta('route-ok');
+  if(ok==null&&ask){
+    ok=confirm('Work route recording\n\nWhile you are on duty (from Check In until your Leaving Work photo), this app saves your location every 5 minutes so the office can see the sites you visited. A notification shows while it is on, and it stops at Leaving Work.\n\nTap OK to continue.');
+    await setMeta('route-ok',ok);
+  }
+  if(ok)try{NATIVE.startRoute(String(checkInTs));}catch(e){}
+}
 async function shiftDue(){
   if(!PROFILE)return null;
   const t=todayOf(await allPunches()),inP=t.find(p=>p.type==='IN');
@@ -673,6 +684,7 @@ $('#rv-save').onclick=async()=>{
   $('#rv-save').disabled=true;
   const ps=(await allPunches()).sort((a,b)=>b.ts-a.ts);const meter=R.noBike?null:Number($('#rv-meter').value.trim());const now=Date.now();const ex=[];
   if(R.noBike)ex.push('No bike today – no KMs');
+  if(STEP==='IN'&&NATIVE&&NATIVE.startRoute&&(await getMeta('route-ok'))===false)ex.push('Route recording turned off by staff');
   if(STEP==='LEAVE'){const ln=await getMeta('late-notes-'+dateKey(now));if(ln&&ln.length)ex.push('Worked late: '+ln.join('; '));}
   if(STEP==='IN'&&GPS.lat&&R.atOffice===false)ex.push('Started outside office (direct to site)');
   if(STEP==='LEAVE'&&GPS.lat&&R.atOffice===false)ex.push('Left work from outside office');
@@ -695,7 +707,9 @@ $('#rv-save').onclick=async()=>{
   await putPunch(p);requestSync();
   if(p.type==='IN'&&!NATIVE&&'Notification' in window&&Notification.permission==='default'){try{Notification.requestPermission();}catch(e){}}
   if(p.type==='IN'&&NATIVE&&NATIVE.setShiftAlarm)try{NATIVE.setShiftAlarm(String(p.ts+SHIFT_H*3600e3));}catch(e){}
-  if(p.type==='LEAVE'){$('#shift-alarm').hidden=true;if(NATIVE&&NATIVE.cancelShiftAlarm)try{NATIVE.cancelShiftAlarm();}catch(e){}}if(p.type==='LEAVE'&&NATIVE)NATIVE.markEveningDone(dateKey(now));showDone(p,false);
+  if(p.type==='IN')await routeStart(p.ts,true);
+  if(p.type==='LEAVE'){$('#shift-alarm').hidden=true;if(NATIVE&&NATIVE.cancelShiftAlarm)try{NATIVE.cancelShiftAlarm();}catch(e){}
+    if(NATIVE&&NATIVE.stopRoute)try{NATIVE.stopRoute();}catch(e){}}if(p.type==='LEAVE'&&NATIVE)NATIVE.markEveningDone(dateKey(now));showDone(p,false);
 };
 let EARLY_REASON='';
 function leaveEarly(inP){
@@ -837,8 +851,24 @@ function renderOwner(){
         const line=(l,p)=>p?`<dt>${l}</dt><dd>${fmtT(p.ts)} · ${p.atOffice===true?'Office':p.lat?'Outside '+fmtDist(p.dist):'No GPS'}${p.lat?` <a href="${mapUrl(p)}" target="_blank" rel="noopener">map</a>`:''} · <span class="mono">${p.meter==null?'no bike':p.meter}</span>${p.photoUrl?` <a href="${esc(p.photoUrl)}" target="_blank" rel="noopener">photo</a>`:''}${p.note?` · ${esc(p.note)}`:''}</dd>`:`<dt>${l}</dt><dd class="muted">—</dd>`;
         return `<div class="card"><div class="row" style="justify-content:space-between"><b>${fmtD(d.ts)}</b><span class="mono">${fmtH(d.hours)} · ${d.km} km</span></div>
         <dl class="kv">${line('In',d.in)}${line('Left',d.leave)}${line('Home',d.home)}<dt>KMs</dt><dd class="mono">${d.morningKm} morning + ${d.dayKm} day = ${d.km}</dd></dl>
+        ${d.in?`<button class="link" data-route="${esc(n)}|${dateKey(d.in.ts)}" style="min-height:44px">🗺 Work route</button><div class="route-out"></div>`:''}
         ${d.ex.map(x=>`<span class="tag ex">⚠ ${esc(x)}</span>`).join('')}${d.info.map(x=>`<span class="tag info">${esc(x)}</span>`).join('')}${[...new Set([d.in,d.leave,d.home].filter(p=>p&&p.device&&p.device!=='app').map(p=>p.device))].map(x=>`<span class="tag ex">📱 ${esc(x)}</span>`).join('')}${!d.ex.length?'<span class="tag okc">✓ Normal</span>':''}</div>`;}).join('');}).join('')||'<p class="muted">No entries this week.</p>';
   }
+  B.querySelectorAll('[data-route]').forEach(b=>b.onclick=async()=>{
+    const [emp,day]=b.dataset.route.split('|'),out=b.nextElementSibling;out.textContent='Loading route…';
+    try{const j=await(await fetch(`${CONFIG.SCRIPT_URL}?action=route&pin=${encodeURIComponent(OWNER.pin)}&emp=${encodeURIComponent(emp)}&day=${day}`)).json();
+      const pts=(j.points||[]).filter(p=>p.acc<300);
+      if(!j.ok)throw 0;
+      if(!pts.length){out.innerHTML='<p class="muted">No route points for this day. Route is recorded only in the Android app.</p>';return;}
+      // Google Maps shows at most 10 stops, so pick evenly spaced points across the day
+      const pick=pts.length<=10?pts:Array.from({length:10},(_,i)=>pts[Math.round(i*(pts.length-1)/9)]);
+      const ll=p=>p.lat.toFixed(5)+','+p.lng.toFixed(5);
+      const url='https://www.google.com/maps/dir/'+pick.map(ll).join('/');
+      const t=p=>new Date(p.ts).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'});
+      out.innerHTML=`<p><a href="${url}" target="_blank" rel="noopener">Open route on map</a> · ${pts.length} points, ${t(pts[0])} – ${t(pts[pts.length-1])}</p>
+        <details><summary>All points</summary>${pts.map(p=>`<div class="mono" style="font-size:13px">${t(p)} · <a href="https://maps.google.com/?q=${ll(p)}" target="_blank" rel="noopener">${ll(p)}</a></div>`).join('')}</details>`;
+    }catch(e){out.innerHTML='<p class="muted">Could not load route. Check internet and try again.</p>';}
+  });
   if(T==='adv'){
     const list=OWNER.data.advances.filter(a=>a.date>=s&&a.date<e).sort((a,b)=>b.date-a.date);
     B.innerHTML=`<div class="card"><h3 style="font-size:16px">Give advance</h3>
@@ -1203,6 +1233,7 @@ async function boot(){
   if(NATIVE)NATIVE.setProfile(PROFILE.name,PROFILE.phone,CONFIG.SCRIPT_URL);
   if(NATIVE){const al=await getMeta('alerts');NATIVE.setAlerts(al!==false);}
   openCam();syncNow();setTimeout(shiftAlarm,1500);
+  {const t=todayOf(await allPunches()),inP=t.find(p=>p.type==='IN');if(inP&&!t.some(p=>p.type==='LEAVE'))routeStart(inP.ts,false);}
 }
 window.onAhujaPerms=async p=>{
   if(p.camera&&p.location){if(!(await getMeta('consent'))){const t=Date.now();await setMeta('consent',t);NATIVE.consent(t);}return boot();}

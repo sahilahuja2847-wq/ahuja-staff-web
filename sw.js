@@ -1,5 +1,5 @@
 // Ahuja Attendance – offline cache + background sync
-const CACHE = 'ahuja-att-v20';
+const CACHE = 'ahuja-att-v21';
 const SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
   './ocr/tesseract.min.js', './ocr/worker.min.js', './ocr/tesseract-core-simd-lstm.wasm.js',
   './ocr/tesseract-core-lstm.wasm.js', './ocr/eng.traineddata.gz'];
