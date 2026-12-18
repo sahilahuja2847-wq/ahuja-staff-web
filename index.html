@@ -1202,13 +1202,17 @@ document.querySelectorAll('#bnav button').forEach(b=>b.onclick=()=>{const v=b.da
 
 /* ================= BOOT ================= */
 $('#s-save').onclick=async()=>{
-  const name=$('#s-name').value.trim(),phone=$('#s-phone').value.trim();
+  let name=$('#s-name').value.trim();const phone=$('#s-phone').value.trim();
   if(name.length<2||!/^\d{10}$/.test(phone))return toast('Enter name and 10-digit mobile');
   if(!hasServer()||!navigator.onLine)return toast('Internet needed once to register your number');
   try{
     const j=await(await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'register',emp:{name,phone}})})).json();
     // 'Wrong PIN' / 'Unknown action' come from an older server that has no staff registration yet: let the person in.
-    if(!j.ok&&j.error!=='Wrong PIN'&&j.error!=='Unknown action')return toast(j.error||'Could not register');
+    // Number already registered: this is the same person signing in again (new phone, new app, cleared data).
+    // Sign them in under the name already on record, so their old days and salary stay under one name.
+    const m=!j.ok&&String(j.error||'').match(/already registered to (.+)$/);
+    if(m){name=m[1].trim();toast('Welcome back, '+name);}
+    else if(!j.ok&&j.error!=='Wrong PIN'&&j.error!=='Unknown action')return toast(j.error||'Could not register');
   }catch(e){return toast('Could not reach server. Try again');}
   PROFILE={name,phone};await setMeta('profile',PROFILE);boot();
 };
