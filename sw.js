@@ -1,5 +1,5 @@
 // Ahuja Attendance – offline cache + background sync
-const CACHE = 'ahuja-att-v19';
+const CACHE = 'ahuja-att-v20';
 const SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
   './ocr/tesseract.min.js', './ocr/worker.min.js', './ocr/tesseract-core-simd-lstm.wasm.js',
   './ocr/tesseract-core-lstm.wasm.js', './ocr/eng.traineddata.gz'];
@@ -10,6 +10,14 @@ self.addEventListener('install', e => {
 });
 // Only when the person taps "Update now": the page reloads right after, so no old page keeps running on the new worker.
 self.addEventListener('message', e => { if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting(); });
+// Tapping the 9-hour alarm notification opens the app
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) if ('focus' in c) return c.focus();
+    return clients.openWindow('./');
+  }));
+});
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
     .then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))
