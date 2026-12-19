@@ -596,11 +596,20 @@ function prep(crop,invert){
 /* Votes across all reads. Numbers that fit the last reading and the digit count win. */
 function pickVotes(votes,prev){
   if(!votes.size)return null;
+  const fits=[...votes.keys()].some(k=>prev!=null&&Number(k)>=prev&&Number(k)<=prev+1500&&k.length>=String(prev).length);
+  if(prev!=null&&!fits){const P=String(prev);
+    for(const [v,o] of [...votes]){
+      if(v.length>=P.length||v.length<2)continue;
+      const head=Number(P.slice(0,P.length-v.length));
+      for(const h of [head,head+1]){const n=Number(String(h)+v.padStart(P.length-String(head).length,'0'));
+        if(n>=prev&&n<=prev+1500&&!votes.has(String(n))){votes.set(String(n),{n:o.n,conf:o.conf,lenOk:true,fromShort:true,srcLen:v.length});break;}}
+      votes.delete(v);
+    }}
   let best=null;
-  for(const [v,o] of votes){let s=o.n*2+o.conf/50+(o.lenOk?1.5:0);const n=Number(v);
+  for(const [v,o] of votes){let s=o.n*2+o.conf/50+(o.lenOk?1.5:0)+(o.srcLen||0)*1.2;const n=Number(v);
     if(prev!=null){if(n>=prev&&n<=prev+1500)s+=4;else s-=3;}
     if(!best||s>best.s)best={v:n,s,o};}
-  const sure=prev!=null?(best.v>=prev&&best.v<=prev+1500&&(best.o.n>=2||best.o.lenOk)):(best.o.n>=2&&best.o.lenOk);
+  const sure=best.o.fromShort?false:prev!=null?(best.v>=prev&&best.v<=prev+1500&&(best.o.n>=2||best.o.lenOk)):(best.o.n>=2&&best.o.lenOk);
   return {v:best.v,sure};
 }
 function addVotes(votes,text,conf,nDigits){
@@ -625,11 +634,23 @@ async function readMeter(crops,prev){
 
 /* ================= GPS ================= */
 let GPS={done:false};
+let GPS_WATCH=null;
 function startGPS(){
   GPS={done:false};
   if(!navigator.geolocation){GPS={done:true,err:'No GPS on phone'};return;}
-  navigator.geolocation.getCurrentPosition(p=>{GPS={done:true,lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy,at:Date.now()};if(!$('#v-review').hidden)showLoc();},
-    e=>{GPS={done:true,err:e.message};if(!$('#v-review').hidden)showLoc();},{enableHighAccuracy:true,timeout:30000,maximumAge:0});
+  if(GPS_WATCH!=null){navigator.geolocation.clearWatch(GPS_WATCH);GPS_WATCH=null;}
+  const take=p=>{const a=p.coords.accuracy;
+    if(GPS.done&&!GPS.err&&GPS.acc<=a)return;           // keep the more accurate fix
+    GPS={done:true,lat:p.coords.latitude,lng:p.coords.longitude,acc:a,at:Date.now()};
+    if(!$('#v-review').hidden)showLoc();
+    if(a<=30&&GPS_WATCH!=null){navigator.geolocation.clearWatch(GPS_WATCH);GPS_WATCH=null;}};
+  const fail=e=>{if(!GPS.done){GPS={done:true,err:e.message};if(!$('#v-review').hidden)showLoc();}};
+  // quick rough fix (network/recent) so Save is not held up, usually 1–3 seconds
+  navigator.geolocation.getCurrentPosition(take,()=>{},{enableHighAccuracy:false,timeout:8000,maximumAge:120000});
+  // then sharpen with GPS for up to 25 seconds
+  GPS_WATCH=navigator.geolocation.watchPosition(take,fail,{enableHighAccuracy:true,timeout:25000,maximumAge:0});
+  setTimeout(()=>{if(GPS_WATCH!=null){navigator.geolocation.clearWatch(GPS_WATCH);GPS_WATCH=null;}
+    if(!GPS.done){GPS={done:true,err:'Location took too long'};if(!$('#v-review').hidden)showLoc();}},25000);
 }
 function showLoc(){
   const l=$('#rv-loc');R.outside=false;R.dist=null;R.atOffice=null;
@@ -653,7 +674,7 @@ async function review(full,crop){
   allPosts().then(all=>{const sites=[...new Set(all.map(x=>x.site).filter(Boolean))];$('#site-list').innerHTML=sites.map(x=>'<option value="'+esc(x)+'">').join('');}).catch(()=>{});
   $('#rv-ocr').textContent=R.noBike?'No bike today — no KMs counted.':'Reading meter from photo…';
   $('#rv-meter').hidden=R.noBike;document.querySelector('label[for=rv-meter]').hidden=R.noBike;
-  go('review');if(OFFICE.lat==null)await loadOffice();showLoc();
+  go('review');showLoc();if(OFFICE.lat==null)loadOffice().then(()=>{if(!$('#v-review').hidden)showLoc();});
   if(R.noBike){validate();return;}
   try{
     const r=await readMeter(crop,prev);
