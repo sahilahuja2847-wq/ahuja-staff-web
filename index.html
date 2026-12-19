@@ -502,7 +502,7 @@ $('#cam-file').onchange=e=>{
 
 /* ================= OCR (works offline) ================= */
 let OCRW=null,OCRP=null;
-function warmOCR(){if(!OCRP&&window.Tesseract)OCRP=(async()=>{const w=await Tesseract.createWorker('eng',1,{workerPath:'ocr/worker.min.js',corePath:'ocr/',langPath:'ocr/',gzip:true,workerBlobURL:false});await w.setParameters({tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:'7'});OCRW=w;return w;})().catch(e=>{OCRP=null;throw e;});return OCRP;}
+function warmOCR(){if(!OCRP&&window.Tesseract)OCRP=(async()=>{const w=await Tesseract.createWorker('eng',1,{workerPath:'ocr/worker.min.js',corePath:'ocr/',langPath:'ocr/',gzip:!NATIVE,workerBlobURL:false});await w.setParameters({tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:'7'});OCRW=w;return w;})().catch(e=>{OCRP=null;throw e;});return OCRP;}
 /* Grey copy of the photo strip, at most 900 px wide */
 function grayOf(src){
   const s=Math.min(900/src.width,Math.max(1,220/src.height)),W=Math.max(1,Math.round(src.width*s)),H=Math.max(1,Math.round(src.height*s));
@@ -668,7 +668,7 @@ function showLoc(){
 async function review(full,crop){
   stopCam();
   const ps=(await allPunches()).sort((a,b)=>b.ts-a.ts);const prev=ps.find(p=>p.meter!=null)?.meter??null;
-  R={full,prev,ocr:'',typed:false,noRead:false,noBike:NOBIKE};
+  R={full,prev,ocr:'',typed:false,noRead:false,noBike:NOBIKE,readerFailed:false};
   $('#rv-title').textContent=TYPES[STEP].t;$('#rv-img').src=full.toDataURL('image/jpeg',.7);
   const m=$('#rv-meter');m.value='';m.placeholder='…';$('#rv-note').value='';
   allPosts().then(all=>{const sites=[...new Set(all.map(x=>x.site).filter(Boolean))];$('#site-list').innerHTML=sites.map(x=>'<option value="'+esc(x)+'">').join('');}).catch(()=>{});
@@ -677,10 +677,16 @@ async function review(full,crop){
   go('review');showLoc();if(OFFICE.lat==null)loadOffice().then(()=>{if(!$('#v-review').hidden)showLoc();});
   if(R.noBike){validate();return;}
   try{
-    const r=await readMeter(crop,prev);
+    // never leave staff waiting: after 12 s, let them type the reading (the photo is still saved for checking)
+    const r=await Promise.race([readMeter(crop,prev),new Promise((_,j)=>setTimeout(()=>j('slow'),12000))]);
+    if(VIEW!=='review')return;
     if(r){R.ocr=String(r.v);NOREAD=0;if(!R.typed)m.value=r.v;$('#rv-ocr').innerHTML=r.sure?'✓ Read from photo. Check it matches the meter.':'⚠ Check this number carefully — correct it if wrong.';}
     else noMeter();
-  }catch(e){noMeter();}
+  }catch(e){
+    if(VIEW!=='review')return;
+    if(e==='slow'||!window.Tesseract){R.readerFailed=true;$('#rv-ocr').textContent='Could not read automatically on this phone. Type the reading from the photo.';m.placeholder='Type reading';}
+    else noMeter();
+  }
   validate();
 }
 let NOREAD=0;
@@ -715,6 +721,7 @@ $('#rv-save').onclick=async()=>{
   if(GPS.lat&&OFFICE.lat==null)ex.push('Office location not set');
   if(meter!=null&&R.prev!=null&&meter<R.prev)ex.push(`Meter lower than last (${R.prev})`);
   if(R.noBike){}
+  else if(R.readerFailed)ex.push('Typed by hand (reader did not work on phone) – check photo');
   else if(R.noRead)ex.push('No meter visible in photo – typed by hand, check photo');
   else if(R.ocr&&R.ocr!==String(meter))ex.push(`Typed ${meter}, photo read ${R.ocr} – check photo`);
   if(STEP==='LEAVE'){const inP=todayOf(ps).find(p=>p.type==='IN');
