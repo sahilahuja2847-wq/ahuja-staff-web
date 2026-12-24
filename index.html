@@ -32,6 +32,7 @@ input:focus,select:focus{outline:3px solid var(--sky);outline-offset:1px;border-
 .btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;border:0;border-radius:12px;background:var(--blue);color:#fff;font:600 17px Poppins,sans-serif;cursor:pointer;transition:transform .15s var(--ease),opacity .15s;text-decoration:none}
 .btn:active{transform:scale(.97)}
 .btn[disabled]{opacity:.45}
+.waitbar{margin:8px 12px;padding:12px 14px;border-radius:10px;background:#FFEDD5;color:var(--navy);font-size:16px;line-height:1.45}
 .btn.ghost{background:#fff;color:var(--blue);border:1.5px solid var(--blue)}
 .btn.green{background:var(--ok)}
 .btn.small{min-height:40px;font-size:14px;width:auto;padding:0 14px}
@@ -202,6 +203,7 @@ a{color:var(--blue);font-weight:600}
     <div class="tiles" id="m-tiles"></div>
     <div class="card" style="padding:8px 12px"><table><thead><tr><th>Date</th><th>In</th><th>Out</th><th class="r">Hours</th><th class="r">KM</th></tr></thead><tbody id="m-rows"></tbody></table></div>
     <p class="muted" id="m-sync"></p>
+    <div class="waitbar" hidden></div>
     <div class="row" style="justify-content:space-between;margin-top:8px">
       <button class="link" id="reset-me">Change employee</button>
       <button class="link" onclick="go('owner')">Owner login</button>
@@ -212,6 +214,7 @@ a{color:var(--blue);font-weight:600}
 <!-- ============ OWNER ============ -->
 <section id="v-group" hidden>
   <div class="top"><b>Ahuja Team <small style="font-weight:400;opacity:.8">group</small></b><span><button class="link" style="color:#fff;min-height:36px" id="g-search-btn">🔍</button><button class="link" style="color:#fff;min-height:36px" onclick="go('chats');renderChats()">Chats</button><button class="link" style="color:#fff;min-height:36px" onclick="go('leads');renderLeads()">Leads</button><button class="link" style="color:#fff;min-height:36px" onclick="openCam()">Close</button></span></div>
+  <div class="waitbar" hidden></div>
   <div id="g-searchbar" hidden style="padding:8px 12px;background:#F0F2F5"><input id="g-q" placeholder="Search messages, names, numbers" style="width:100%"></div>
   <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 12px;background:#F0F2F5;font-size:13px"><span class="muted">Alerts for evening reminder and group messages</span><button class="btn ghost small" id="g-alerts" style="white-space:nowrap;min-height:36px">🔔 On</button></div>
   <div id="g-feed" style="background:#E5DDD5;height:60vh;overflow:auto;padding:10px 12px"></div>
@@ -222,6 +225,7 @@ a{color:var(--blue);font-weight:600}
 
 <section id="v-chats" hidden>
   <div class="top"><b>Chats</b><button class="link" style="color:#fff;min-height:36px" onclick="go('group');renderGroup()">Group</button></div>
+  <div class="waitbar" hidden></div>
   <div class="wrap">
     <input id="c-q" placeholder="Search name or number" oninput="renderChats()">
     <div id="c-f" style="display:flex;gap:6px;margin:10px 0;flex-wrap:wrap"></div>
@@ -250,6 +254,7 @@ a{color:var(--blue);font-weight:600}
 
 <section id="v-leads" hidden>
   <div class="top"><b>Scraped inbox</b><button class="link" style="color:#fff;min-height:36px" onclick="go('group');renderGroup()">Back</button></div>
+  <div class="waitbar" hidden></div>
   <div class="wrap">
     <div class="card"><input id="l-q" placeholder="Search company, phone or email" oninput="renderLeads()">
       <div id="l-chips" style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap"></div></div>
@@ -268,11 +273,20 @@ a{color:var(--blue);font-weight:600}
   <div class="top"><b>Owner · Ahuja Infosystems</b><button class="link" style="color:#fff;min-height:36px" onclick="openCam()">Close</button></div>
   <div class="wrap">
     <div class="card" id="pin-card">
-      <h2>Owner login</h2><p class="muted">Needs internet.</p>
-      <label for="pin">PIN</label><input id="pin" type="password" inputmode="numeric">
-      <div style="height:12px"></div><button class="btn" id="pin-go">Open</button>
+      <form id="ow-login"><h2>Owner login</h2><p class="muted">Needs internet. You stay signed in for 12 hours.</p>
+        <label for="ow-pass">Password</label><input id="ow-pass" type="password" autocomplete="current-password">
+        <p class="muted" id="ow-msg" role="alert" style="color:var(--offer);font-weight:600"></p>
+        <div style="height:12px"></div><button class="btn" id="ow-go">Open</button></form>
+      <form id="ow-setup" hidden><h2>Make your owner password</h2><p class="muted">Only once. After this the old PIN stops working.</p>
+        <label for="ow-old">Old PIN</label><input id="ow-old" type="password" inputmode="numeric" autocomplete="off">
+        <label for="ow-new">New password</label><input id="ow-new" type="password" autocomplete="new-password">
+        <p class="muted" style="margin-top:6px">At least 10 characters with some letters. Three simple words work well.</p>
+        <label for="ow-new2">New password again</label><input id="ow-new2" type="password" autocomplete="new-password">
+        <p class="muted" id="ow-msg2" role="alert" style="color:var(--offer);font-weight:600"></p>
+        <div style="height:12px"></div><button class="btn" id="ow-save">Save password</button></form>
     </div>
     <div id="owner-body" hidden>
+      <div id="o-wait" hidden></div>
       <div class="otabs" id="otabs">
         <button data-t="salary" aria-pressed="true">Salary</button>
         <button data-t="days">Daily</button>
@@ -318,6 +332,37 @@ const putPunch=p=>tx('punches','readwrite',s=>s.put(p));
 const allPunches=()=>tx('punches','readonly',s=>s.getAll());
 const setMeta=(k,v)=>tx('meta','readwrite',s=>s.put(v,k));
 const getMeta=k=>tx('meta','readonly',s=>s.get(k));
+
+/* ---------- phone key and server calls ----------
+   Each phone makes its own secret key once. The owner allows the phone from the Staff tab.
+   Attendance is saved on the phone first and stays there until the server says it has it. */
+let DEV=null,DEVST={status:'',code:'',at:0,setup:false},LEGACY=false;
+const hexRand=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(b=>b.toString(16).padStart(2,'0')).join('');
+let devP=null;
+const ensureDev=()=>devP=devP||(async()=>{let d=await getMeta('dev');if(!d){d={id:hexRand(8),key:hexRand(32),bg:hexRand(32)};await setMeta('dev',d);}DEVST=(await getMeta('devst'))||DEVST;return DEV=d;})();
+async function srv(body){return (await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify({...body,dev:DEV})})).json();}
+async function readSrv(action){return LEGACY?(await fetch(CONFIG.SCRIPT_URL+'?action='+action)).json():srv({action});}
+const isOldServer=j=>!j.ok&&(j.error==='Wrong PIN'||j.error==='Unknown action');
+function phoneModel(){const m=navigator.userAgent.match(/Android [\d.]+; ([^;)]+?)(?: Build|\)|;)/);return (m?m[1]:/iPhone|iPad/.test(navigator.userAgent)?'iPhone':'Computer')+(NATIVE?' · app':' · web');}
+async function hello(force){
+  if(!PROFILE||!DEV||!navigator.onLine||!hasServer())return;
+  if(!force&&DEVST.status==='OK'&&Date.now()-DEVST.at<6*3600e3)return paintWait();
+  const j=await srv({action:'hello',name:PROFILE.name,phone:PROFILE.phone,model:phoneModel()});
+  if(isOldServer(j)){LEGACY=true;return;}
+  LEGACY=false;if(!j.ok)return;
+  const was=DEVST.status;DEVST={status:j.status,code:j.code||'',at:Date.now(),setup:!!j.setup};await setMeta('devst',DEVST);
+  if(j.status==='OK'&&j.name&&j.name!==PROFILE.name){PROFILE.name=j.name;await setMeta('profile',PROFILE);}
+  nativeProfile();paintWait();
+  if(was==='WAITING'&&j.status==='OK')toast('This phone is allowed now ✓');
+}
+/* The Android part (group alerts, work route) gets its own small key inside the server link, so no new APK is needed. */
+function nativeProfile(){if(!NATIVE||!PROFILE)return;NATIVE.setProfile(PROFILE.name,PROFILE.phone,CONFIG.SCRIPT_URL+(DEVST.status==='OK'&&!LEGACY?'?b='+DEV.id+'.'+DEV.bg+'&x=':''));}
+function paintWait(){
+  const w=!LEGACY&&(DEVST.status==='WAITING'||DEVST.status==='BLOCKED');
+  document.querySelectorAll('.waitbar').forEach(b=>{b.hidden=!w;b.innerHTML=!w?'':DEVST.status==='BLOCKED'
+    ?'<b>This phone is not allowed.</b> Please ask the owner.'
+    :'<b>Waiting for the owner to allow this phone.</b><br>Code <b class="mono" style="font-size:20px">'+esc(DEVST.code)+'</b><br>Attendance photo lete rahiye, sab phone me safe hai.';});
+}
 
 /* ---------- time / geo helpers ---------- */
 const fmtT=ts=>ts?new Date(ts).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}):'—';
@@ -369,7 +414,7 @@ function go(v){
   ['consent','setup','cam','review','done','mine','owner','group','leads','chats','thread'].forEach(x=>$('#v-'+x).hidden=x!==v);
   if(v!=='cam')stopCam();
   if(typeof navBar==='function')navBar(v);
-  if(v==='mine')renderMine(); if(v==='owner'&&OWNER.pin)loadOwner();
+  if(v==='mine')renderMine(); if(v==='owner')ownerOpen(); paintWait();
   window.scrollTo(0,0); updateNet();
 }
 
@@ -783,7 +828,10 @@ async function renderMine(){
   $('#m-sync').textContent=pend?`${pend} entries waiting for internet.`:'All entries sent to office ✓';
 }
 $('#m-prev').onclick=()=>{mOff--;renderMine();};$('#m-next').onclick=()=>{if(mOff<0){mOff++;renderMine();}};
-$('#reset-me').onclick=async()=>{const pend=(await allPunches()).filter(p=>!p.synced).length;if(pend)return toast(`Wait — ${pend} entries not sent yet`);await setMeta('profile',null);location.reload();};
+$('#reset-me').onclick=async()=>{const pend=(await allPunches()).filter(p=>!p.synced).length;if(pend)return toast(`Wait — ${pend} entries not sent yet`);
+  if((await allPosts()).some(p=>!p.synced))return toast('Wait — group messages not sent yet');
+  for(const st of ['posts','chats','msgs'])await tx(st,'readwrite',x=>{x.clear();});       // the next person must not see this person's data
+  for(const k of ['profile','dev','devst','own','leads','leadQueue','chatq'])await setMeta(k,null);location.reload();};
 
 /* ================= SYNC ================= */
 let syncing=false;
@@ -803,12 +851,15 @@ async function loadOffice(){
 async function syncNow(){
   updateNet();if(syncing||!navigator.onLine||!hasServer())return;syncing=true;
   try{
+    await ensureDev();
+    try{await hello();}catch(e){console.warn(e);}   // attendance goes first even if this fails
     for(const p of (await allPunches()).filter(p=>!p.synced).sort((a,b)=>a.ts-b.ts)){
-      const {synced,...body}=p;const j=await(await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'punch',p:body})})).json();
+      const {synced,...body}=p;const j=await srv({action:'punch',p:body});
+      if(!j.ok&&j.wait)break;                       // not allowed yet: stays saved on this phone, sent again later
       if(!j.ok)throw new Error(j.error);p.synced=true;await putPunch(p);
     }
     await loadOffice();
-    await syncPosts(); await pullGroup(); await pullChats();
+    if(LEGACY||DEVST.status==='OK'){await syncPosts(); await pullGroup(); await pullChats();}
   }catch(e){console.warn(e);}
   syncing=false;updateNet();
   const old=Date.now()-30*DAY;for(const p of await allPunches())if(p.synced&&p.photo&&p.ts<old){delete p.photo;await putPunch(p);}
@@ -818,9 +869,49 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCam();e
 setInterval(syncNow,60000);
 
 /* ================= OWNER ================= */
-const OWNER={pin:null,tab:'salary',off:0,data:null};
-async function api(body){return (await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify({...body,pin:OWNER.pin})})).json();}
-$('#pin-go').onclick=()=>{OWNER.pin=$('#pin').value.trim();loadOwner();};
+const OWNER={own:null,exp:0,tab:'salary',off:0,data:null,phones:[],staff:[]};
+async function api(body){const j=await srv({...body,own:OWNER.own});if(j.login)await ownerLock('Please log in again');return j;}
+async function ownerLock(msg){OWNER.own=null;OWNER.data=null;await setMeta('own',null);$('#owner-body').hidden=true;$('#o-body').innerHTML='';$('#pin-card').hidden=false;ownerForm(DEVST.setup);$('#ow-msg').textContent=msg||'';}
+function ownerForm(setup){$('#ow-login').hidden=!!setup;$('#ow-setup').hidden=!setup;}
+async function ownerIn(j){OWNER.own=j.own;OWNER.exp=j.exp;await setMeta('own',{t:j.own,exp:j.exp});['#ow-pass','#ow-old','#ow-new','#ow-new2'].forEach(x=>$(x).value='');loadOwner();}
+async function ownerOpen(){
+  if(!OWNER.own){const o=await getMeta('own');if(o&&o.exp>Date.now()){OWNER.own=o.t;OWNER.exp=o.exp;}}
+  if(OWNER.own&&OWNER.exp>Date.now())return loadOwner();
+  await ownerLock('');
+  try{await hello(true);if(!OWNER.own)ownerForm(DEVST.setup);}catch(e){}
+}
+$('#ow-login').onsubmit=async e=>{e.preventDefault();const pass=$('#ow-pass').value;if(!pass)return;
+  if(!navigator.onLine)return $('#ow-msg').textContent='Owner view needs internet';
+  $('#ow-go').disabled=true;$('#ow-msg').textContent='';
+  try{const j=await srv({action:'ownerLogin',pass});if(j.ok)await ownerIn(j);else{if(j.setup)ownerForm(true);$('#ow-msg').textContent=j.error||'Could not log in';}}
+  catch(x){$('#ow-msg').textContent='Could not reach server. Try again';}
+  $('#ow-go').disabled=false;};
+$('#ow-setup').onsubmit=async e=>{e.preventDefault();const pass=$('#ow-new').value,m=$('#ow-msg2');
+  if(pass!==$('#ow-new2').value)return m.textContent='The two passwords do not match';
+  $('#ow-save').disabled=true;m.textContent='';
+  try{const j=await srv({action:'ownerSetup',oldPin:$('#ow-old').value.trim(),pass});if(j.ok){DEVST.setup=false;await setMeta('devst',DEVST);await ownerIn(j);toast('Password saved');}else m.textContent=j.error||'Could not save';}
+  catch(x){m.textContent='Could not reach server. Try again';}
+  $('#ow-save').disabled=false;};
+/* ---------- phones asking to join ---------- */
+async function loadPhones(){const j=await api({action:'phones'});if(!j.ok)return;OWNER.phones=j.phones;OWNER.staff=j.staff;
+  const w=j.phones.filter(p=>p.status==='WAITING').length,b=$('#o-wait');b.hidden=!w||OWNER.tab==='staff';
+  b.innerHTML=w?`<div class="card" style="background:#FFEDD5"><b>${w} phone${w>1?'s':''} waiting for you</b><div style="height:8px"></div><button class="btn" id="o-wait-go">See and allow</button></div>`:'';
+  if(w)$('#o-wait-go').onclick=()=>$('#otabs [data-t=staff]').click();
+  const box=$('#o-phones');if(box)paintPhones(box);}
+function paintPhones(box){
+  const L=OWNER.phones,W=L.filter(p=>p.status==='WAITING').sort((a,b)=>b.asked-a.asked),K=L.filter(p=>p.status==='OK');
+  const who=p=>`<p class="muted">${esc(p.model)} · mobile ending ${esc(p.mobile.slice(-4))}</p>`;
+  box.innerHTML=W.map((p,i)=>`<div class="card" style="background:#FFEDD5"><h3 style="font-size:17px">Allow ${esc(p.name)}'s phone?</h3>${who(p)}
+      <p>Code on their screen: <b class="mono" style="font-size:22px">${esc(p.code)}</b></p><p class="muted">Allow only if the code matches.</p>
+      <label for="ph${i}">Staff name</label><select id="ph${i}">${[...new Set([p.suggest,...OWNER.staff].filter(Boolean))].map(n=>`<option ${n===p.suggest?'selected':''}>${esc(n)}</option>`).join('')}<option value="${esc(p.name)}" ${p.suggest?'':'selected'}>New staff: ${esc(p.name)}</option></select>
+      <div style="height:12px"></div><button class="btn green" data-allow="${esc(p.id)}" data-i="${i}">Allow</button>
+      <button class="link" style="color:var(--offer);min-height:48px" data-del="${esc(p.id)}">Not our staff, remove</button></div>`).join('')
+    +(K.length?`<div class="card"><h3 style="font-size:16px">Allowed phones</h3>${K.map(p=>`<div style="border-top:1px solid var(--line);padding:8px 0"><b>${esc(p.name)}</b>${who(p)}<button class="link" style="color:var(--offer);min-height:48px" data-block="${esc(p.id)}">Stop this phone</button></div>`).join('')}</div>`:'');
+  const act=async(b,body,msg)=>{b.disabled=true;const j=await api({action:'phoneSet',...body});toast(j.ok?msg:j.error);await loadPhones();};
+  box.querySelectorAll('[data-allow]').forEach(b=>b.onclick=()=>act(b,{id:b.dataset.allow,status:'OK',name:$('#ph'+b.dataset.i).value},'Phone allowed'));
+  box.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>act(b,{id:b.dataset.del,status:'DELETE'},'Removed'));
+  box.querySelectorAll('[data-block]').forEach(b=>b.onclick=()=>{if(confirm('Stop this phone? The person cannot open group or chats until you allow a phone again.'))act(b,{id:b.dataset.block,status:'BLOCKED'},'Phone stopped');});
+}
 $('#otabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{OWNER.tab=b.dataset.t;OWNER.off=0;$('#otabs').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));renderOwner();});
 $('#o-prev').onclick=()=>{OWNER.off--;loadOwner();};$('#o-next').onclick=()=>{if(OWNER.off<0){OWNER.off++;loadOwner();}};
 function range(){return OWNER.tab==='days'?[weekStart(OWNER.off),weekStart(OWNER.off+1)]:[monthStart(OWNER.off),monthStart(OWNER.off+1)];}
@@ -830,14 +921,14 @@ async function loadOwner(){
   $('#o-body').innerHTML='<p class="muted">Loading…</p>';
   try{
     const from=Math.min(range()[0],monthStart(OWNER.off))-4*DAY;
-    const j=await(await fetch(`${CONFIG.SCRIPT_URL}?action=all&pin=${encodeURIComponent(OWNER.pin)}&from=${from}`)).json();
-    if(!j.ok){toast(j.error||'Error');OWNER.pin=null;$('#pin-card').hidden=false;$('#owner-body').hidden=true;return;}
+    const j=await api({action:'all',from});
+    if(j.login)return; if(!j.ok){toast(j.error||'Error');throw 0;}
     // a blank meter in the sheet (no-bike day) arrives as 0; treat it as no reading
     (j.rows||[]).forEach(r=>{if(!r.meter&&/No bike/i.test(r.exception||''))r.meter=null;});
     $('#pin-card').hidden=true;$('#owner-body').hidden=false;OWNER.data=j;
-    try{OWNER.posts=(await(await fetch(CONFIG.SCRIPT_URL+'?action=groups')).json()).posts||[];}catch(e){OWNER.posts=OWNER.posts||[];}
+    try{OWNER.posts=(await api({action:'groups'})).posts||[];}catch(e){OWNER.posts=OWNER.posts||[];}
     if(j.settings.lat!=null){OFFICE={lat:j.settings.lat,lng:j.settings.lng,radius:j.settings.radius};await setMeta('office',OFFICE);}
-    renderOwner();
+    renderOwner();loadPhones().catch(()=>{});
   }catch(e){$('#o-body').innerHTML='<p class="muted">Could not load. Check internet.</p>';}
 }
 function empList(){const D=OWNER.data,n=new Set(D.employees.filter(e=>e.active!==false).map(e=>e.name));D.rows.forEach(r=>n.add(r.emp));return [...n].sort();}
@@ -884,7 +975,7 @@ function renderOwner(){
   }
   B.querySelectorAll('[data-route]').forEach(b=>b.onclick=async()=>{
     const [emp,day]=b.dataset.route.split('|'),out=b.nextElementSibling;out.textContent='Loading route…';
-    try{const j=await(await fetch(`${CONFIG.SCRIPT_URL}?action=route&pin=${encodeURIComponent(OWNER.pin)}&emp=${encodeURIComponent(emp)}&day=${day}`)).json();
+    try{const j=await api({action:'routeRead',emp,day});
       const pts=(j.points||[]).filter(p=>p.acc<300);
       if(!j.ok)throw 0;
       if(!pts.length){out.innerHTML='<p class="muted">No route points for this day. Route is recorded only in the Android app.</p>';return;}
@@ -912,10 +1003,11 @@ function renderOwner(){
     B.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{const j=await api({action:'deleteAdvance',id:b.dataset.del});j.ok?(toast('Deleted'),loadOwner()):toast(j.error);});
   }
   if(T==='staff'){
-    B.innerHTML=names.map((n,i)=>{const E=empInfo(n);return `<div class="card"><h3 style="font-size:16px">${esc(n)}</h3><p class="muted">${esc(E.phone)}</p>
+    $('#o-wait').hidden=true;
+    B.innerHTML='<div id="o-phones"></div>'+names.map((n,i)=>{const E=empInfo(n);return `<div class="card"><h3 style="font-size:16px">${esc(n)}</h3><p class="muted">${esc(E.phone)}</p>
       <div class="grid2"><div><label for="sal${i}">Monthly salary ₹</label><input id="sal${i}" inputmode="numeric" value="${E.salary||''}"></div>
       <div><label for="rate${i}">Fuel ₹ per km</label><input id="rate${i}" inputmode="decimal" value="${E.rate||''}"></div></div>
-      <div style="height:10px"></div><div class="row"><button class="btn small" data-save="${i}">Save</button><button class="link" style="color:var(--offer)" data-off="${i}">Remove from list</button></div></div>`;}).join('')||'<p class="muted">Staff appear here after their first entry.</p>';
+      <div style="height:10px"></div><div class="row"><button class="btn small" data-save="${i}">Save</button><button class="link" style="color:var(--offer)" data-off="${i}">Remove from list</button></div></div>`;}).join('');paintPhones($('#o-phones'));if(!names.length)B.insertAdjacentHTML('beforeend','<p class="muted">Staff appear here after their first entry.</p>');
     const save=async(i,active)=>{const n=names[i],E=empInfo(n);const j=await api({action:'saveEmployee',emp:{name:n,phone:E.phone,salary:Number($('#sal'+i).value)||0,rate:Number($('#rate'+i).value)||0,active}});j.ok?(toast('Saved'),loadOwner()):toast(j.error);};
     B.querySelectorAll('[data-save]').forEach(b=>b.onclick=()=>save(+b.dataset.save,true));
     B.querySelectorAll('[data-off]').forEach(b=>b.onclick=()=>save(+b.dataset.off,false));
@@ -931,7 +1023,15 @@ function renderOwner(){
       <div class="grid2"><div><label for="o-fd">Full day if hours ≥</label><input id="o-fd" inputmode="decimal" value="${S.fullDayHrs}"></div>
       <div><label for="o-hd">Half day if hours ≥</label><input id="o-hd" inputmode="decimal" value="${S.halfDayHrs}"></div></div>
       <p class="muted" style="margin-top:8px">Per-day pay = monthly salary ÷ working days. Day with no check-out counts as full (it's flagged).</p>
-      <div style="height:12px"></div><button class="btn" id="o-save">Save rules</button></div>`;
+      <div style="height:12px"></div><button class="btn" id="o-save">Save rules</button></div>
+      <form class="card" id="o-pw"><h3 style="font-size:16px">Change password</h3><p class="muted">Every other phone gets signed out of the owner view.</p>
+      <label for="o-pw0">Current password</label><input id="o-pw0" type="password" autocomplete="current-password">
+      <label for="o-pw1">New password</label><input id="o-pw1" type="password" autocomplete="new-password">
+      <div style="height:12px"></div><button class="btn">Change password</button></form>
+      <div class="card"><button class="btn ghost" id="o-out">Sign out</button><div style="height:8px"></div><button class="btn ghost" id="o-outall">Sign out on all phones</button></div>`;
+    $('#o-pw').onsubmit=async e=>{e.preventDefault();const j=await api({action:'ownerPassword',old:$('#o-pw0').value,pass:$('#o-pw1').value});if(!j.ok)return toast(j.error);OWNER.own=j.own;OWNER.exp=j.exp;await setMeta('own',{t:j.own,exp:j.exp});$('#o-pw0').value=$('#o-pw1').value='';toast('Password changed');};
+    $('#o-out').onclick=async()=>{try{await api({action:'ownerOut'});}catch(e){}await ownerLock('Signed out');};
+    $('#o-outall').onclick=async()=>{const j=await api({action:'ownerOut',all:true});if(j.ok)await ownerLock('Signed out on all phones');};
     $('#o-here').onclick=()=>{toast('Getting exact location…');navigator.geolocation.getCurrentPosition(async p=>{const j=await api({action:'setOffice',lat:p.coords.latitude,lng:p.coords.longitude,radius:Number($('#o-rad').value)||200});j.ok?(toast(`Office saved (GPS ±${Math.round(p.coords.accuracy)} m)`),loadOwner()):toast(j.error);},e=>toast('GPS: '+e.message),{enableHighAccuracy:true,timeout:30000,maximumAge:0});};
     $('#o-save').onclick=async()=>{const j=await api({action:'saveSettings',workDays:Number($('#o-wd').value)||26,fullDayHrs:Number($('#o-fd').value)||8,halfDayHrs:Number($('#o-hd').value)||4});j.ok?(toast('Saved'),loadOwner()):toast(j.error);};
   }
@@ -1008,13 +1108,13 @@ $('#g-send').onclick=async()=>{
 };
 async function syncPosts(){
   for(const p of (await allPosts()).filter(p=>!p.synced)){
-    const {synced,...body}=p; const j=await(await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'groupPost',p:body})})).json();
+    const {synced,...body}=p; const j=await srv({action:'groupPost',p:body});
     if(!j.ok)throw new Error(j.error); p.synced=true; await putPost(p);
   }
 }
 async function pullGroup(){
   if(!hasServer()||!navigator.onLine)return;
-  const j=await(await fetch(CONFIG.SCRIPT_URL+'?action=groups')).json(); if(!j.ok)return;
+  const j=await readSrv('groups'); if(!j.ok)return;
   const have=new Set((await allPosts()).map(p=>p.id));
   for(const p of j.posts) if(!have.has(p.id)) await putPost({...p,synced:true});
   renderGroup();
@@ -1066,9 +1166,10 @@ async function loadLeads(){
   if(hasServer()&&navigator.onLine){
     try{
       const q=(await getMeta('leadQueue'))||[];
-      for(const u of q){await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify(u)});}
-      await setMeta('leadQueue',[]);
-      const j=await(await fetch(CONFIG.SCRIPT_URL+'?action=leads')).json();
+      const keep=[];
+      for(const u of q){let j={};try{j=await srv(u);}catch(e){} if(!j.ok&&!j.denied)keep.push(u);}
+      await setMeta('leadQueue',keep);
+      const j=await readSrv('leads');
       if(j.ok){L=j.leads;await setMeta('leads',L);}
     }catch(e){}
   }
@@ -1077,7 +1178,7 @@ async function loadLeads(){
 async function leadSet(id,patch){
   const L=(await getMeta('leads'))||[], l=L.find(x=>x.id===id); if(l)Object.assign(l,patch); await setMeta('leads',L);
   const body={action:'leadUpdate',id,...patch};
-  if(hasServer()&&navigator.onLine){try{await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify(body)});}catch(e){await queueLead(body);}}
+  if(hasServer()&&navigator.onLine){try{const j=await srv(body);if(j.denied)toast('This lead belongs to someone else');else if(!j.ok)await queueLead(body);}catch(e){await queueLead(body);}}
   else await queueLead(body);
   renderLeads();
 }
@@ -1107,17 +1208,20 @@ const chatsAll=()=>tx('chats','readonly',s=>s.getAll());
 const putChat=c=>tx('chats','readwrite',s=>s.put(c));
 const putMsg=m=>tx('msgs','readwrite',s=>s.put(m));
 async function msgsOf(cid){const all=await tx('msgs','readonly',s=>s.getAll());return all.filter(m=>m.chatId===cid).sort((a,b)=>a.time-b.time);}
-async function chatQ(body){const q=(await getMeta('chatq'))||[];q.push(body);await setMeta('chatq',q);flushChatQ();}
-async function flushChatQ(){
+/* The queue is changed in one step, so an entry added while another is being sent can't get lost. */
+const updMeta=(k,fn)=>tx('meta','readwrite',s=>{const r=s.get(k);r.addEventListener('success',()=>s.put(fn(r.result),k));});
+async function chatQ(body){await updMeta('chatq',q=>[...(q||[]),body]);await flushChatQ();await flushChatQ();}
+let flushing=null;
+function flushChatQ(){return flushing=flushing||(async()=>{
   if(!hasServer()||!navigator.onLine)return;
-  const q=(await getMeta('chatq'))||[],keep=[];
-  for(const b of q){try{const j=await(await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify(b)})).json();if(!j.ok)keep.push(b);}catch(e){keep.push(b);}}
-  await setMeta('chatq',keep);
-}
+  for(const b of (await getMeta('chatq'))||[]){
+    let j={};try{j=await srv(b);}catch(e){}
+    if(j.ok||j.denied){const t=JSON.stringify(b);await updMeta('chatq',q=>{const L=[...(q||[])],i=L.findIndex(x=>JSON.stringify(x)===t);if(i>=0)L.splice(i,1);return L;});}
+  }})().finally(()=>{flushing=null;});}
 async function pullChats(){
   if(!hasServer()||!navigator.onLine)return;
   await flushChatQ();
-  const j=await(await fetch(CONFIG.SCRIPT_URL+'?action=chatData')).json(); if(!j.ok)return;
+  const j=await readSrv('chatData'); if(!j.ok)return;
   for(const c of j.chats)await putChat(c);
   for(const m of j.msgs)await putMsg(m);
   await setMeta('users',j.users);
@@ -1234,6 +1338,13 @@ $('#s-save').onclick=async()=>{
   if(name.length<2||!/^\d{10}$/.test(phone))return toast('Enter name and 10-digit mobile');
   if(!hasServer()||!navigator.onLine)return toast('Internet needed once to register your number');
   try{
+    await ensureDev();
+    const h=await srv({action:'hello',name,phone,model:phoneModel()});
+    if(!isOldServer(h)){
+      if(!h.ok)return toast(h.error||'Could not register');
+      DEVST={status:h.status,code:h.code||'',at:Date.now(),setup:!!h.setup};await setMeta('devst',DEVST);
+      if(h.name)name=h.name;PROFILE={name,phone};await setMeta('profile',PROFILE);return boot();
+    }
     const j=await(await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'register',emp:{name,phone}})})).json();
     // 'Wrong PIN' / 'Unknown action' come from an older server that has no staff registration yet: let the person in.
     // Number already registered: this is the same person signing in again (new phone, new app, cleared data).
@@ -1257,12 +1368,12 @@ async function cleanQuickLeaves(){
   await setMeta('fix-quick-leave-1',Date.now());
 }
 async function boot(){
-  await setMeta('scriptUrl',CONFIG.SCRIPT_URL);
+  await setMeta('scriptUrl',CONFIG.SCRIPT_URL);await ensureDev();
   try{await cleanQuickLeaves();}catch(e){}
   OFFICE=(await getMeta('office'))||OFFICE;PROFILE=await getMeta('profile');loadOffice();
   if(NATIVE){const p=nativePerms();if(!(await getMeta('consent'))||!p.camera||!p.location)return go('consent');}
   if(!PROFILE)return go('setup');
-  if(NATIVE)NATIVE.setProfile(PROFILE.name,PROFILE.phone,CONFIG.SCRIPT_URL);
+  nativeProfile();
   if(NATIVE){const al=await getMeta('alerts');NATIVE.setAlerts(al!==false);}
   openCam();syncNow();setTimeout(shiftAlarm,1500);
   {const t=todayOf(await allPunches()),inP=t.find(p=>p.type==='IN');if(inP&&!t.some(p=>p.type==='LEAVE'))routeStart(inP.ts,false);}

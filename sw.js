@@ -1,5 +1,5 @@
 // Ahuja Attendance – offline cache + background sync
-const CACHE = 'ahuja-att-v24';
+const CACHE = 'ahuja-att-v25';
 const SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
   './ocr/tesseract.min.js', './ocr/worker.min.js', './ocr/tesseract-core-simd-lstm.wasm.js',
   './ocr/tesseract-core-lstm.wasm.js', './ocr/eng.traineddata.gz'];
@@ -79,12 +79,14 @@ async function tx(store, mode, fn) {
 async function syncAll() {
   const url = await tx('meta', 'readonly', s => s.get('scriptUrl'));
   if (!url || !/^https:\/\/script\.google/.test(url)) return;
+  const dev = await tx('meta', 'readonly', s => s.get('dev'));   // this phone's own key
   const all = await tx('punches', 'readonly', s => s.getAll());
   const pend = all.filter(p => !p.synced).sort((a, b) => a.ts - b.ts);
   for (const p of pend) {
     const { synced, ...body } = p;
-    const r = await fetch(url, { method: 'POST', body: JSON.stringify({ action: 'punch', p: body }) });
+    const r = await fetch(url, { method: 'POST', body: JSON.stringify({ action: 'punch', p: body, dev }) });
     const j = await r.json();
+    if (!j.ok && j.wait) return;                       // phone not allowed yet: entry stays saved, sent again later
     if (!j.ok) throw new Error(j.error || 'server');   // throwing makes Chrome retry later
     p.synced = true;
     await tx('punches', 'readwrite', s => s.put(p));
