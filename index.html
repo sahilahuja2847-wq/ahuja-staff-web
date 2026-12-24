@@ -273,17 +273,18 @@ a{color:var(--blue);font-weight:600}
   <div class="top"><b>Owner · Ahuja Infosystems</b><button class="link" style="color:#fff;min-height:36px" onclick="openCam()">Close</button></div>
   <div class="wrap">
     <div class="card" id="pin-card">
-      <form id="ow-login"><h2>Owner login</h2><p class="muted">Needs internet. You stay signed in for 12 hours.</p>
-        <label for="ow-pass">Password</label><input id="ow-pass" type="password" autocomplete="current-password">
+      <form id="ow-login"><h2>Owner login</h2><p class="muted">Needs internet.</p>
+        <label for="ow-pass">6-digit PIN</label><input id="ow-pass" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password">
+        <label for="ow-keep" style="display:flex;gap:10px;align-items:center;min-height:48px;font-weight:600"><input id="ow-keep" type="checkbox" style="width:24px;height:24px;min-height:0;flex:none;margin:0"> My own phone: ask only once a month</label>
         <p class="muted" id="ow-msg" role="alert" style="color:var(--offer);font-weight:600"></p>
         <div style="height:12px"></div><button class="btn" id="ow-go">Open</button></form>
-      <form id="ow-setup" hidden><h2>Make your owner password</h2><p class="muted">Only once. After this the old PIN stops working.</p>
+      <form id="ow-setup" hidden><h2>Make your owner PIN</h2><p class="muted">Only once. After this the old PIN stops working.</p>
         <label for="ow-old">Old PIN</label><input id="ow-old" type="password" inputmode="numeric" autocomplete="off">
-        <label for="ow-new">New password</label><input id="ow-new" type="password" autocomplete="new-password">
-        <p class="muted" style="margin-top:6px">At least 10 characters with some letters. Three simple words work well.</p>
-        <label for="ow-new2">New password again</label><input id="ow-new2" type="password" autocomplete="new-password">
+        <label for="ow-new">New 6-digit PIN</label><input id="ow-new" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">
+        <p class="muted" style="margin-top:6px">Not 123456 or part of a mobile number. This phone asks for it only once a month.</p>
+        <label for="ow-new2">New PIN again</label><input id="ow-new2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">
         <p class="muted" id="ow-msg2" role="alert" style="color:var(--offer);font-weight:600"></p>
-        <div style="height:12px"></div><button class="btn" id="ow-save">Save password</button></form>
+        <div style="height:12px"></div><button class="btn" id="ow-save">Save PIN</button></form>
     </div>
     <div id="owner-body" hidden>
       <div id="o-wait" hidden></div>
@@ -883,13 +884,13 @@ async function ownerOpen(){
 $('#ow-login').onsubmit=async e=>{e.preventDefault();const pass=$('#ow-pass').value;if(!pass)return;
   if(!navigator.onLine)return $('#ow-msg').textContent='Owner view needs internet';
   $('#ow-go').disabled=true;$('#ow-msg').textContent='';
-  try{const j=await srv({action:'ownerLogin',pass});if(j.ok)await ownerIn(j);else{if(j.setup)ownerForm(true);$('#ow-msg').textContent=j.error||'Could not log in';}}
+  try{const j=await srv({action:'ownerLogin',pass,keep:$('#ow-keep').checked});if(j.ok)await ownerIn(j);else{if(j.setup)ownerForm(true);$('#ow-msg').textContent=j.error||'Could not log in';}}
   catch(x){$('#ow-msg').textContent='Could not reach server. Try again';}
   $('#ow-go').disabled=false;};
 $('#ow-setup').onsubmit=async e=>{e.preventDefault();const pass=$('#ow-new').value,m=$('#ow-msg2');
-  if(pass!==$('#ow-new2').value)return m.textContent='The two passwords do not match';
+  if(pass!==$('#ow-new2').value)return m.textContent='The two PINs do not match';
   $('#ow-save').disabled=true;m.textContent='';
-  try{const j=await srv({action:'ownerSetup',oldPin:$('#ow-old').value.trim(),pass});if(j.ok){DEVST.setup=false;await setMeta('devst',DEVST);await ownerIn(j);toast('Password saved');}else m.textContent=j.error||'Could not save';}
+  try{const j=await srv({action:'ownerSetup',oldPin:$('#ow-old').value.trim(),pass});if(j.ok){DEVST.setup=false;await setMeta('devst',DEVST);await ownerIn(j);toast('PIN saved');}else m.textContent=j.error||'Could not save';}
   catch(x){m.textContent='Could not reach server. Try again';}
   $('#ow-save').disabled=false;};
 /* ---------- phones asking to join ---------- */
@@ -1024,12 +1025,12 @@ function renderOwner(){
       <div><label for="o-hd">Half day if hours ≥</label><input id="o-hd" inputmode="decimal" value="${S.halfDayHrs}"></div></div>
       <p class="muted" style="margin-top:8px">Per-day pay = monthly salary ÷ working days. Day with no check-out counts as full (it's flagged).</p>
       <div style="height:12px"></div><button class="btn" id="o-save">Save rules</button></div>
-      <form class="card" id="o-pw"><h3 style="font-size:16px">Change password</h3><p class="muted">Every other phone gets signed out of the owner view.</p>
-      <label for="o-pw0">Current password</label><input id="o-pw0" type="password" autocomplete="current-password">
-      <label for="o-pw1">New password</label><input id="o-pw1" type="password" autocomplete="new-password">
-      <div style="height:12px"></div><button class="btn">Change password</button></form>
+      <form class="card" id="o-pw"><h3 style="font-size:16px">Change PIN</h3><p class="muted">Every other phone gets signed out of the owner view.</p>
+      <label for="o-pw0">Current PIN</label><input id="o-pw0" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password">
+      <label for="o-pw1">New 6-digit PIN</label><input id="o-pw1" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">
+      <div style="height:12px"></div><button class="btn">Change PIN</button></form>
       <div class="card"><button class="btn ghost" id="o-out">Sign out</button><div style="height:8px"></div><button class="btn ghost" id="o-outall">Sign out on all phones</button></div>`;
-    $('#o-pw').onsubmit=async e=>{e.preventDefault();const j=await api({action:'ownerPassword',old:$('#o-pw0').value,pass:$('#o-pw1').value});if(!j.ok)return toast(j.error);OWNER.own=j.own;OWNER.exp=j.exp;await setMeta('own',{t:j.own,exp:j.exp});$('#o-pw0').value=$('#o-pw1').value='';toast('Password changed');};
+    $('#o-pw').onsubmit=async e=>{e.preventDefault();const j=await api({action:'ownerPassword',old:$('#o-pw0').value,pass:$('#o-pw1').value});if(!j.ok)return toast(j.error);OWNER.own=j.own;OWNER.exp=j.exp;await setMeta('own',{t:j.own,exp:j.exp});$('#o-pw0').value=$('#o-pw1').value='';toast('PIN changed');};
     $('#o-out').onclick=async()=>{try{await api({action:'ownerOut'});}catch(e){}await ownerLock('Signed out');};
     $('#o-outall').onclick=async()=>{const j=await api({action:'ownerOut',all:true});if(j.ok)await ownerLock('Signed out on all phones');};
     $('#o-here').onclick=()=>{toast('Getting exact location…');navigator.geolocation.getCurrentPosition(async p=>{const j=await api({action:'setOffice',lat:p.coords.latitude,lng:p.coords.longitude,radius:Number($('#o-rad').value)||200});j.ok?(toast(`Office saved (GPS ±${Math.round(p.coords.accuracy)} m)`),loadOwner()):toast(j.error);},e=>toast('GPS: '+e.message),{enableHighAccuracy:true,timeout:30000,maximumAge:0});};
