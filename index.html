@@ -52,7 +52,7 @@ input:focus,select:focus{outline:3px solid var(--sky);outline-offset:1px;border-
 .viewer video,.viewer img{width:100%;height:100%;object-fit:cover;display:block}
 #guide{position:absolute;left:14%;right:14%;top:43%;height:12%;border:3px solid var(--sky);border-radius:10px;box-shadow:0 0 0 9999px rgba(15,23,42,.5)}
 #guide span{position:absolute;bottom:calc(100% + 10px);left:0;right:0;text-align:center;font-weight:600;font-size:14px;text-shadow:0 1px 3px #000}
-#inst-bar{top:auto!important;bottom:16px!important}#v-cam:not([hidden])~#inst-bar,#v-review:not([hidden])~#inst-bar{display:none!important}
+#inst-bar{top:auto!important;bottom:16px!important}#v-cam:not([hidden])~#inst-bar,#v-review:not([hidden])~#inst-bar,#v-owner:not([hidden])~#inst-bar{display:none!important}
 .camfail{position:absolute;inset:0;z-index:3;background:var(--navy);display:grid;place-items:center;padding:24px;text-align:center}
 .shutterbar{flex:1;display:flex;align-items:center;justify-content:center;gap:16px;padding:16px 12px calc(16px + env(safe-area-inset-bottom))}
 .shutter{width:80px;height:80px;border-radius:50%;background:#fff;border:6px solid var(--sky);box-shadow:0 0 0 4px var(--navy) inset;cursor:pointer;transition:transform .15s var(--ease)}
@@ -93,6 +93,7 @@ a{color:var(--blue);font-weight:600}
   #g-feed a,#t-msgs a{word-break:break-all}
   /* room for the bottom navigation on non-camera screens */
   #v-group .wrap,#v-chats .wrap,#v-thread .wrap,#v-leads .wrap{padding-bottom:96px}
+  body.own #inst-bar{display:none!important} /* owner phone: no install bar over the buttons */
 </style>
 </head>
 <body>
@@ -200,7 +201,7 @@ a{color:var(--blue);font-weight:600}
 
 <!-- ============ MY KMs ============ -->
 <section id="v-mine" hidden>
-  <div class="top"><b>My KMs &amp; days</b><button class="link" style="color:#fff;min-height:36px" onclick="openCam()">Camera</button></div>
+  <div class="top"><b>My KMs &amp; days</b><button class="link" style="color:#fff;min-height:36px" id="m-cam" onclick="openCam()">Camera</button></div>
   <div class="wrap">
     <div class="nav"><button class="btn ghost small" id="m-prev">‹</button><h2 id="m-title"></h2><button class="btn ghost small" id="m-next">›</button></div>
     <div class="tiles" id="m-tiles"></div>
@@ -273,14 +274,15 @@ a{color:var(--blue);font-weight:600}
 </nav>
 
 <section id="v-owner" hidden>
-  <div class="top"><b>Owner · Ahuja Infosystems</b><button class="link" style="color:#fff;min-height:36px" onclick="openCam()">Close</button></div>
+  <div class="top"><b>Owner · Ahuja Infosystems</b><button class="link" style="color:#fff;min-height:36px" id="ow-close" onclick="OWN?(go('group'),renderGroup(),pullGroup()):openCam()">Close</button></div>
   <div class="wrap">
-    <div class="card" id="pin-card">
+    <div class="card" id="pin-card" hidden>
       <form id="ow-login"><h2>Owner login</h2><p class="muted">Needs internet.</p>
         <label for="ow-pass">6-digit PIN</label><input id="ow-pass" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password">
-        <label for="ow-keep" style="display:flex;gap:10px;align-items:center;min-height:48px;font-weight:600"><input id="ow-keep" type="checkbox" style="width:24px;height:24px;min-height:0;flex:none;margin:0"> My own phone: ask only once a month</label>
+        <label for="ow-keep" style="display:flex;gap:10px;align-items:center;min-height:48px;font-weight:600"><input id="ow-keep" type="checkbox" style="width:24px;height:24px;min-height:0;flex:none;margin:0"> My own phone: open the dashboard directly, ask PIN once a month</label>
         <p class="muted" id="ow-msg" role="alert" style="color:var(--offer);font-weight:600"></p>
-        <div style="height:12px"></div><button class="btn" id="ow-go">Open</button></form>
+        <div style="height:12px"></div><button class="btn" id="ow-go">Open</button>
+        <button class="link" type="button" id="ow-att" style="display:block;margin:12px auto 0" hidden>Use this phone for attendance</button></form>
       <form id="ow-setup" hidden><h2>Make your owner PIN</h2><p class="muted">Only once. After this the old PIN stops working.</p>
         <label for="ow-old">Old PIN</label><input id="ow-old" type="password" inputmode="numeric" autocomplete="off">
         <label for="ow-new">New 6-digit PIN</label><input id="ow-new" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">
@@ -413,13 +415,51 @@ function dayCredit(d,S){if(!d.in)return 0;if(d.hours==null)return 1;if(d.hours>=
 /* ---------- state ---------- */
 let PROFILE=null,OFFICE={lat:null,lng:null,radius:200},STEP='IN',STREAM=null,R={};
 let VIEW='';
+/* ---------- owner's own phone ----------
+   Once the owner logs in with "My own phone", this phone opens the dashboard and never the photo page.
+   Staff phones never set OWN, so nothing below changes anything for them. */
+let OWN=false,FROMBACK=false;
+const LEVEL={owner:1,group:1,mine:1,chats:2,leads:2,thread:3},HOME='owner/salary';
+const pageKey=()=>VIEW==='owner'?'owner/'+OWNER.tab:VIEW;
+const level=k=>k===HOME?0:LEVEL[k.split('/')[0]]??1;
+const recentPunch=async()=>(await allPunches()).some(p=>Date.now()-p.ts<7*DAY);
+async function setOwn(on){await setMeta('ownerPhone',on);paintOwn(on);
+  if(on&&NATIVE)for(const f of ['cancelShiftAlarm','stopRoute'])if(NATIVE[f])try{NATIVE[f]();}catch(e){}}
+function paintOwn(on){OWN=on;document.body.classList.toggle('own',on);$('#ow-close').textContent=on?'💬 Group':'Close';$('#m-cam').textContent=on?'Dashboard':'Camera';
+  $('#ow-att').hidden=!on;$('#bnav [data-v=cam]').innerHTML=on?'📊<br>Dashboard':'🕒<br>Attendance';}
+async function isOwnPhone(){const f=await getMeta('ownerPhone');if(f!=null)return !!f;
+  // logged in as owner before this version: the owner's phone, unless someone marks attendance on it
+  const y=!!(await getMeta('own'))&&!(await recentPunch());if(y)await setOwn(true);return y;}
+/* Phone's Back button: a small trail of pages. The dashboard's first page is the start of it, so Back there just leaves the app. */
+function track(){
+  if(!OWN||FROMBACK)return;
+  const k=pageKey(),st=history.state?.st;
+  if(!st)return history.replaceState({st:k===HOME?[k]:[HOME]},''),k===HOME||history.pushState({st:[HOME,k]},'');
+  const i=st.lastIndexOf(k);
+  if(i===st.length-1)return;
+  if(i>=0)return history.go(i-(st.length-1));
+  if(level(k)<=level(st[st.length-1])){const up=st.filter(x=>level(x)<level(k));
+    if(up.length===st.length-1)return history.replaceState({st:[...up,k]},'');}
+  history.pushState({st:[...st,k]},'');
+}
+addEventListener('popstate',e=>{
+  const st=e.state?.st;if(!OWN||!st)return;
+  const k=st[st.length-1];if(k===pageKey())return;
+  const [v,t]=k.split('/');FROMBACK=true;
+  try{if(v==='owner'){ownerTab(t);if(VIEW==='owner'&&OWNER.data)renderOwner();else go('owner');}
+    else if(v==='group'){go('group');renderGroup();}
+    else if(v==='leads'){go('leads');renderLeads();}
+    else if(v==='chats'||v==='thread'){go('chats');renderChats();}
+    else go(v);}
+  finally{FROMBACK=false;}
+});
 function go(v){
   VIEW=v;
   ['consent','setup','cam','review','done','mine','owner','group','leads','chats','thread'].forEach(x=>$('#v-'+x).hidden=x!==v);
   if(v!=='cam')stopCam();
   if(typeof navBar==='function')navBar(v);
   if(v==='mine')renderMine(); if(v==='owner')ownerOpen(); paintWait();
-  window.scrollTo(0,0); updateNet();
+  window.scrollTo(0,0); updateNet(); track();
 }
 
 /* ================= CAMERA ================= */
@@ -432,6 +472,7 @@ async function setNoBike(on){
   stopCam();startCam();
 }
 async function openCam(step){
+  if(OWN)return go('owner');
   NOBIKE=!!(await getMeta('nobike-'+dateKey(Date.now())));
   const ps=await allPunches(), t=todayOf(ps);
   if(!step){
@@ -478,7 +519,7 @@ async function routeStart(checkInTs,ask){
   if(ok)try{NATIVE.startRoute(String(checkInTs));}catch(e){}
 }
 async function shiftDue(){
-  if(!PROFILE)return null;
+  if(!PROFILE||OWN)return null;
   const t=todayOf(await allPunches()),inP=t.find(p=>p.type==='IN');
   if(!inP||t.some(p=>p.type==='LEAVE'))return null;
   const due=inP.ts+SHIFT_H*3600e3,snooze=Number(await getMeta('alarm-snooze-'+dateKey(Date.now()))||0);
@@ -841,7 +882,7 @@ $('#m-prev').onclick=()=>{mOff--;renderMine();};$('#m-next').onclick=()=>{if(mOf
 $('#reset-me').onclick=async()=>{const pend=(await allPunches()).filter(p=>!p.synced).length;if(pend)return toast(`Wait — ${pend} entries not sent yet`);
   if((await allPosts()).some(p=>!p.synced))return toast('Wait — group messages not sent yet');
   for(const st of ['posts','chats','msgs'])await tx(st,'readwrite',x=>{x.clear();});       // the next person must not see this person's data
-  for(const k of ['profile','dev','devst','own','leads','leadQueue','chatq'])await setMeta(k,null);location.reload();};
+  for(const k of ['profile','dev','devst','own','ownerPhone','leads','leadQueue','chatq'])await setMeta(k,null);location.reload();};
 
 /* ================= SYNC ================= */
 let syncing=false;
@@ -881,21 +922,25 @@ setInterval(syncNow,60000);
 /* ================= OWNER ================= */
 const OWNER={own:null,exp:0,tab:'salary',off:0,data:null,phones:[],staff:[]};
 async function api(body){const j=await srv({...body,own:OWNER.own});if(j.login)await ownerLock('Please log in again');return j;}
-async function ownerLock(msg){OWNER.own=null;OWNER.data=null;await setMeta('own',null);$('#owner-body').hidden=true;$('#o-body').innerHTML='';$('#pin-card').hidden=false;ownerForm(DEVST.setup);$('#ow-msg').textContent=msg||'';}
+async function ownerLock(msg){OWNER.own=null;OWNER.data=null;await setMeta('own',null);$('#owner-body').hidden=true;$('#o-body').innerHTML='';$('#pin-card').hidden=false;ownerForm(DEVST.setup);$('#ow-keep').checked=OWN||!(await recentPunch());$('#ow-msg').textContent=msg||'';}
 function ownerForm(setup){$('#ow-login').hidden=!!setup;$('#ow-setup').hidden=!setup;}
-async function ownerIn(j){OWNER.own=j.own;OWNER.exp=j.exp;await setMeta('own',{t:j.own,exp:j.exp});['#ow-pass','#ow-old','#ow-new','#ow-new2'].forEach(x=>$(x).value='');loadOwner();}
+async function ownerIn(j,mine){if(mine||j.exp-Date.now()>13*3600e3)await setOwn(true);else if(!OWN)await setMeta('ownerPhone',false);OWNER.own=j.own;OWNER.exp=j.exp;await setMeta('own',{t:j.own,exp:j.exp});['#ow-pass','#ow-old','#ow-new','#ow-new2'].forEach(x=>$(x).value='');loadOwner();track();}
 async function ownerOpen(){
   if(!OWNER.own){const o=await getMeta('own');if(o&&o.exp>Date.now()){OWNER.own=o.t;OWNER.exp=o.exp;}}
-  if(OWNER.own&&OWNER.exp>Date.now())return loadOwner();
+  if(OWNER.own&&OWNER.exp>Date.now()){
+    if(OWN&&OWNER.data&&Date.now()-OWNER.at<60000){$('#pin-card').hidden=true;$('#owner-body').hidden=false;return renderOwner();}
+    return loadOwner();
+  }
   await ownerLock('');
   try{await hello(true);if(!OWNER.own)ownerForm(DEVST.setup);}catch(e){}
 }
 $('#ow-login').onsubmit=async e=>{e.preventDefault();const pass=$('#ow-pass').value;if(!pass)return;
   if(!navigator.onLine)return $('#ow-msg').textContent='Owner view needs internet';
   $('#ow-go').disabled=true;$('#ow-msg').textContent='';
-  try{const j=await srv({action:'ownerLogin',pass,keep:$('#ow-keep').checked});if(j.ok)await ownerIn(j);else{if(j.setup)ownerForm(true);$('#ow-msg').textContent=j.error||'Could not log in';}}
+  try{const j=await srv({action:'ownerLogin',pass,keep:$('#ow-keep').checked});if(j.ok)await ownerIn(j,$('#ow-keep').checked);else{if(j.setup)ownerForm(true);$('#ow-msg').textContent=j.error||'Could not log in';}}
   catch(x){$('#ow-msg').textContent='Could not reach server. Try again';}
   $('#ow-go').disabled=false;};
+$('#ow-att').onclick=async()=>{await setOwn(false);history.replaceState(null,'');boot();};
 $('#ow-setup').onsubmit=async e=>{e.preventDefault();const pass=$('#ow-new').value,m=$('#ow-msg2');
   if(pass!==$('#ow-new2').value)return m.textContent='The two PINs do not match';
   $('#ow-save').disabled=true;m.textContent='';
@@ -922,12 +967,15 @@ function paintPhones(box){
   box.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>act(b,{id:b.dataset.del,status:'DELETE'},'Removed'));
   box.querySelectorAll('[data-block]').forEach(b=>b.onclick=()=>{if(confirm('Stop this phone? The person cannot open group or chats until you allow a phone again.'))act(b,{id:b.dataset.block,status:'BLOCKED'},'Phone stopped');});
 }
-$('#otabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{OWNER.tab=b.dataset.t;OWNER.off=0;$('#otabs').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));renderOwner();});
+$('#otabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{ownerTab(b.dataset.t);renderOwner();track();});
+function ownerTab(t){OWNER.tab=t;OWNER.off=0;$('#otabs').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.t===t));}
 $('#o-prev').onclick=()=>{OWNER.off--;loadOwner();};$('#o-next').onclick=()=>{if(OWNER.off<0){OWNER.off++;loadOwner();}};
 function range(){return OWNER.tab==='days'?[weekStart(OWNER.off),weekStart(OWNER.off+1)]:[monthStart(OWNER.off),monthStart(OWNER.off+1)];}
 async function loadOwner(){
   if(!hasServer())return toast('Server link not set in app yet');
-  if(!navigator.onLine)return toast('Owner view needs internet');
+  // the login is good: show the dashboard at once, never the PIN box while it loads
+  $('#pin-card').hidden=true;$('#owner-body').hidden=false;
+  if(!navigator.onLine){if(OWNER.data)return toast('Owner view needs internet');return ownerRetry('No internet. You are still logged in.');}
   $('#o-body').innerHTML='<p class="muted">Loading…</p>';
   try{
     const from=Math.min(range()[0],monthStart(OWNER.off))-4*DAY;
@@ -935,12 +983,19 @@ async function loadOwner(){
     if(j.login)return; if(!j.ok){toast(j.error||'Error');throw 0;}
     // a blank meter in the sheet (no-bike day) arrives as 0; treat it as no reading
     (j.rows||[]).forEach(r=>{if(!r.meter&&/No bike/i.test(r.exception||''))r.meter=null;});
-    $('#pin-card').hidden=true;$('#owner-body').hidden=false;OWNER.data=j;
+    OWNER.data=j;OWNER.at=Date.now();
     try{OWNER.posts=(await api({action:'groups'})).posts||[];}catch(e){OWNER.posts=OWNER.posts||[];}
     if(j.settings.lat!=null){OFFICE={lat:j.settings.lat,lng:j.settings.lng,radius:j.settings.radius};await setMeta('office',OFFICE);}
     renderOwner();loadPhones().catch(()=>{});
-  }catch(e){$('#o-body').innerHTML='<p class="muted">Could not load. Check internet.</p>';}
+  }catch(e){ownerRetry('Could not load. Check internet.');}
 }
+function ownerRetry(msg){$('#o-body').innerHTML='<div class="card"><p class="muted"></p><div style="height:12px"></div><button class="btn" id="o-again">Try again</button></div>';
+  $('#o-body p').textContent=msg;$('#o-again').onclick=()=>loadOwner();}
+/* Owner's phone: bring fresh numbers when the app is opened again or internet returns, but never while something is being typed */
+function ownerFresh(){if(!OWN||VIEW!=='owner'||!OWNER.own||document.visibilityState!=='visible'||!navigator.onLine)return;
+  if(!OWNER.data)return void(document.querySelector('#o-again')&&loadOwner());
+  if(['salary','days','rep'].includes(OWNER.tab)&&OWNER.off===0&&Date.now()-OWNER.at>5*60000)loadOwner();}
+addEventListener('online',ownerFresh);document.addEventListener('visibilitychange',ownerFresh);
 function empList(){const D=OWNER.data,n=new Set(D.employees.filter(e=>e.active!==false).map(e=>e.name));D.rows.forEach(r=>n.add(r.emp));return [...n].sort();}
 function empInfo(name){return OWNER.data.employees.find(e=>e.name===name)||{name,salary:0,rate:0,phone:''};}
 function daysFor(name){const [s,e]=range();return groupDays(OWNER.data.rows.filter(r=>r.emp===name)).filter(d=>d.ts>=s&&d.ts<e);}
@@ -953,6 +1008,7 @@ function salaryFor(name){
   return {E,days,full,half,credit,perDay,earned,km,fuel,advs,adv,net:earned+fuel-adv,issues:days.filter(d=>d.ex.length).length};
 }
 function renderOwner(){
+  if(!OWNER.data)return;
   const T=OWNER.tab,[s,e]=range();
   $('#o-nav').hidden=T==='staff'||T==='set';
   $('#o-title').textContent=T==='days'?`${fmtD(s)} – ${fmtD(e-DAY)}`:monthTitle(OWNER.off);
@@ -1381,6 +1437,13 @@ async function boot(){
   await setMeta('scriptUrl',CONFIG.SCRIPT_URL);await ensureDev();
   try{await cleanQuickLeaves();}catch(e){}
   OFFICE=(await getMeta('office'))||OFFICE;PROFILE=await getMeta('profile');loadOffice();
+  if(PROFILE&&await isOwnPhone()){
+    paintOwn(true);nativeProfile();
+    if(NATIVE){NATIVE.setAlerts((await getMeta('alerts'))!==false);NATIVE.markEveningDone(dateKey(Date.now()));}   // no evening photo reminder for the owner
+    // the Android app starts again on every return to it: stay on the page that is open
+    if(!VIEW||['cam','done','consent','setup'].includes(VIEW))go('owner');
+    return syncNow();
+  }
   if(NATIVE){const p=nativePerms();if(!(await getMeta('consent'))||!p.camera||!p.location)return go('consent');}
   if(!PROFILE)return go('setup');
   nativeProfile();
