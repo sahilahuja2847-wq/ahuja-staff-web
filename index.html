@@ -105,6 +105,17 @@ a{color:var(--blue);font-weight:600}
   <button id="sa-late" style="min-height:48px;width:100%;max-width:340px;border:1px solid rgba(255,255,255,.6);border-radius:12px;background:transparent;color:#fff;font:600 16px 'Open Sans',sans-serif">Still working — remind me in 30 min</button>
 </div>
 
+<!-- ============ LOCATION NEEDED ============ -->
+<div id="loc-ask" hidden role="dialog" aria-modal="true" aria-labelledby="la-t" style="position:fixed;inset:0;z-index:9000;background:rgba(15,23,42,.72);display:flex;align-items:flex-end;justify-content:center">
+  <div style="width:100%;max-width:560px;background:#fff;color:var(--navy);border-radius:20px 20px 0 0;padding:24px 20px calc(16px + env(safe-area-inset-bottom));text-align:center">
+    <div style="font-size:48px;line-height:1" aria-hidden="true">📍</div>
+    <h2 id="la-t" style="font-size:24px;margin:10px 0 12px"></h2>
+    <div id="la-s" style="font-size:18px;line-height:1.6;text-align:left;max-width:340px;margin:0 auto 18px"></div>
+    <button class="btn green" id="la-go" style="min-height:64px;font-size:20px"></button>
+    <button class="link" id="la-skip" style="margin-top:6px;color:var(--muted)">Bina location ke aage badhein</button>
+  </div>
+</div>
+
 <!-- ============ SETUP ============ -->
 <section id="v-setup" hidden>
   <div class="top"><b>Ahuja Attendance</b></div>
@@ -459,7 +470,7 @@ function go(v){
   if(v!=='cam')stopCam();
   if(typeof navBar==='function')navBar(v);
   if(v==='mine')renderMine(); if(v==='owner')ownerOpen(); paintWait();
-  window.scrollTo(0,0); updateNet(); track();
+  window.scrollTo(0,0); updateNet(); track(); askLoc();
 }
 
 /* ================= CAMERA ================= */
@@ -724,28 +735,71 @@ async function readMeter(crops,prev){
 
 /* ================= GPS ================= */
 let GPS={done:false};
-let GPS_WATCH=null;
-function startGPS(){
-  GPS={done:false};
-  if(!navigator.geolocation){GPS={done:true,err:'No GPS on phone'};return;}
-  if(GPS_WATCH!=null){navigator.geolocation.clearWatch(GPS_WATCH);GPS_WATCH=null;}
-  const take=p=>{const a=p.coords.accuracy;
-    if(GPS.done&&!GPS.err&&GPS.acc<=a)return;           // keep the more accurate fix
-    GPS={done:true,lat:p.coords.latitude,lng:p.coords.longitude,acc:a,at:Date.now()};
-    if(!$('#v-review').hidden)showLoc();
-    if(a<=30&&GPS_WATCH!=null){navigator.geolocation.clearWatch(GPS_WATCH);GPS_WATCH=null;}};
-  const fail=e=>{if(!GPS.done){GPS={done:true,err:e.message};if(!$('#v-review').hidden)showLoc();}};
-  // quick rough fix (network/recent) so Save is not held up, usually 1–3 seconds
-  navigator.geolocation.getCurrentPosition(take,()=>{},{enableHighAccuracy:false,timeout:8000,maximumAge:120000});
-  // then sharpen with GPS for up to 25 seconds
-  GPS_WATCH=navigator.geolocation.watchPosition(take,fail,{enableHighAccuracy:true,timeout:25000,maximumAge:0});
-  setTimeout(()=>{if(GPS_WATCH!=null){navigator.geolocation.clearWatch(GPS_WATCH);GPS_WATCH=null;}
-    if(!GPS.done){GPS={done:true,err:'Location took too long'};if(!$('#v-review').hidden)showLoc();}},25000);
+let GPS_WATCH=null,GPS_T=null,GPS_RUN=0,NLOC=0,CHATGPS=false,LOCSKIP=false,PERMTRY=0;
+const LOCWHY={off:'Location was off on the phone',perm:'location not allowed on the phone',slow:'no signal in 25 seconds',none:'phone has no GPS'};
+function stopGPS(){if(GPS_WATCH!=null)navigator.geolocation.clearWatch(GPS_WATCH);GPS_WATCH=null;clearTimeout(GPS_T);}
+/* The Android app's own location, used beside the web one. It also says at once when Location is off or not allowed. */
+function nativeLoc(){if(!NATIVE||!NATIVE.location)return;NLOC++;try{NATIVE.location();}catch(e){NLOC--;}}
+/* keep=true: one more try in the background, so Save is not held up again */
+function startGPS(keep){
+  stopGPS();const run=++GPS_RUN,mine=f=>x=>{if(run===GPS_RUN)f(x);};      // an older try can never end a newer one
+  if(!keep&&!(GPS.lat&&Date.now()-GPS.at<60000))GPS={done:false};
+  if(!navigator.geolocation&&!NATIVE)return locBad('none');
+  const take=mine(p=>gotLoc(p.coords.latitude,p.coords.longitude,p.coords.accuracy));
+  const fail=mine(e=>{if(NATIVE){if(!nativePerms().location)locBad('perm');}else if(e.code===1)locBad('perm');else if(e.code===2)locBad('off');});
+  if(navigator.geolocation){
+    // quick rough fix (network/recent) so Save is not held up, usually 1–3 seconds
+    navigator.geolocation.getCurrentPosition(take,()=>{},{enableHighAccuracy:false,timeout:8000,maximumAge:120000});
+    // then sharpen with GPS for up to 25 seconds
+    GPS_WATCH=navigator.geolocation.watchPosition(take,fail,{enableHighAccuracy:true,timeout:25000,maximumAge:0});
+  }
+  nativeLoc();
+  GPS_T=setTimeout(()=>{stopGPS();if(!GPS.done)locBad('slow');},25000);
 }
+function gotLoc(lat,lng,acc){
+  if(!GPS.lat||acc<GPS.acc){                             // keep the more accurate fix
+    GPS={done:true,lat,lng,acc,at:Date.now()};
+    if(!$('#v-review').hidden)showLoc();
+  }
+  if(acc<=30)stopGPS();
+  PERMTRY=0;askLoc();
+}
+function locBad(why){
+  if(GPS.lat)return;
+  GPS={done:true,err:why==='off'&&!NATIVE?'phone gave no location, maybe it was off':LOCWHY[why],why};
+  if(!$('#v-review').hidden)showLoc();
+  askLoc();
+}
+/* One simple question for staff when Location is off or not allowed. Attendance can always be saved without it. */
+function askLoc(){
+  const why=GPS.lat?'':GPS.why,box=$('#loc-ask');
+  if(LOCSKIP||!['cam','review'].includes(VIEW)||!(why==='off'||why==='perm')){box.hidden=true;return;}
+  const app=NATIVE||matchMedia('(display-mode: standalone)').matches,step=(n,t)=>`<div><b>${n}.</b> ${t}</div>`;
+  let t,h,b;
+  if(why==='off'){t='Location band hai';b='✓ ON kar diya';
+    h=step(1,'Screen ko upar se neeche kheenchein')+step(2,'<b>Location</b> dabakar ON karein');}
+  else if(NATIVE&&!PERMTRY){t='Location allow karein';b='Allow karein';h='Attendance ke liye location chahiye. Neeche ka button dabayein, phir <b>Allow</b> dabayein.';}
+  else if(NATIVE){t='Location allow karein';b='Settings kholein';h=step(1,'<b>Permissions</b> dabayein')+step(2,'<b>Location</b> dabayein')+step(3,'<b>Allow</b> chunein, phir wapas aayein');}
+  else{t='Location allow karein';b='✓ Allow kar diya';h=app?step(1,'App ke icon ko daba kar rakhein, <b>App info</b> kholein')+step(2,'<b>Permissions</b>, phir <b>Location</b>')+step(3,'<b>Allow</b> chunein')
+    :step(1,'Upar web address ke paas ka nishan dabayein')+step(2,'<b>Permissions</b>, phir <b>Location</b>')+step(3,'<b>Allow</b> chunein');}
+  $('#la-t').textContent=t;$('#la-s').innerHTML=h;$('#la-go').textContent=b;box.hidden=false;
+}
+$('#la-go').onclick=()=>{
+  if(NATIVE&&GPS.why==='perm'&&!nativePerms().location){if(PERMTRY++)NATIVE.openSettings();else NATIVE.requestAll();return;}
+  const was=GPS.why;GPS={done:false};$('#loc-ask').hidden=true;startGPS();if(!$('#v-review').hidden)showLoc();
+  setTimeout(()=>{if(!$('#loc-ask').hidden)toast(was==='off'?'Location abhi bhi band hai':'Location abhi allow nahi hai');},700);
+};
+$('#la-skip').onclick=()=>{LOCSKIP=true;askLoc();};
+/* In the Android app the prompt closes by itself as soon as Location is switched on */
+setInterval(()=>{if($('#loc-ask').hidden||GPS.why!=='off'||!NATIVE||NLOC||document.hidden)return;
+  nativeLoc();setTimeout(()=>{if(NLOC&&GPS.why==='off'&&!$('#loc-ask').hidden){toast('Location ON ✓');$('#la-go').click();}},900);},3000);
 function showLoc(){
   const l=$('#rv-loc');R.outside=false;R.dist=null;R.atOffice=null;
-  if(!GPS.done){l.className='loc';l.textContent='📍 Getting location… keep GPS on';return validate();}
-  if(GPS.err){l.className='loc warn';l.innerHTML=`⚠ No location (${esc(GPS.err)}) <button class="btn small ghost" style="margin-top:6px" onclick="startGPS();showLoc()">Try again</button>`;R.outside=STEP!=='HOME';return validate();}
+  if(!GPS.done){l.className='loc';l.textContent='📍 Location dhoondh rahe hain… Location ON rakhein';return validate();}
+  if(GPS.err){const ask=GPS.why==='off'||GPS.why==='perm';l.className='loc warn';
+    l.innerHTML=`<b>⚠ ${GPS.why==='off'?'Location band hai':GPS.why==='perm'?'Location allow nahi hai':'Location nahi mili. Khule mein aayein.'}</b><button class="btn ghost" style="margin-top:10px">📍 ${ask?'Location ON karein':'Dobara location lein'}</button>`;
+    l.querySelector('button').onclick=()=>{LOCSKIP=false;if(ask)askLoc();else{GPS={done:false};startGPS();showLoc();}};
+    R.outside=STEP!=='HOME';return validate();}
   if(OFFICE.lat!=null){
     R.dist=haversine(GPS.lat,GPS.lng,OFFICE.lat,OFFICE.lng);R.atOffice=R.dist<=OFFICE.radius+Math.min(GPS.acc,100);R.outside=!R.atOffice&&STEP!=='HOME';
     l.className='loc '+(R.atOffice?'good':STEP==='HOME'?'':'warn');
@@ -765,7 +819,7 @@ async function review(full,crop){
   allPosts().then(all=>{const sites=[...new Set(all.map(x=>x.site).filter(Boolean))];$('#site-list').innerHTML=sites.map(x=>'<option value="'+esc(x)+'">').join('');}).catch(()=>{});
   $('#rv-ocr').textContent=R.noBike?'No bike today — no KMs counted.':'Look at the meter and type the km number you see.';
   $('#rv-meter').hidden=R.noBike;document.querySelector('label[for=rv-meter]').hidden=R.noBike;
-  go('review');showLoc();if(OFFICE.lat==null)loadOffice().then(()=>{if(!$('#v-review').hidden)showLoc();});
+  R.at=Date.now();go('review');showLoc();if(GPS.why==='slow')startGPS(true);if(OFFICE.lat==null)loadOffice().then(()=>{if(!$('#v-review').hidden)showLoc();});
   if(R.noBike){validate();return;}
   try{
     // never leave staff waiting: after 12 s, let them type the reading (the photo is still saved for checking)
@@ -814,7 +868,7 @@ $('#rv-save').onclick=async()=>{
   if(STEP==='LEAVE'&&GPS.lat&&R.atOffice===false)ex.push('Left work from outside office');
   if(STEP==='LEAVE'&&!todayOf(ps).some(p=>p.type==='IN'))ex.push('No Check In today');
   if(R.outside&&$('#rv-note').value.trim())ex.push('Site: '+$('#rv-note').value.trim());
-  if(!GPS.lat)ex.push('Location not captured');
+  if(!GPS.lat)ex.push('Location not captured'+(GPS.err?': '+GPS.err:''));
   if(GPS.lat&&OFFICE.lat==null)ex.push('Office location not set');
   if(meter!=null&&R.prev!=null&&meter<R.prev)ex.push(`Meter lower than last (${R.prev})`);
   if(R.noBike){}
@@ -828,7 +882,7 @@ $('#rv-save').onclick=async()=>{
   const edited=!R.noBike&&R.ocr!==String(meter);
   const photo=stamp(R.full,[`${PROFILE.name} · ${TYPES[STEP].t}`,`${new Date(now).toLocaleString('en-IN')} · ${R.noBike?'No bike today':'Meter '+meter+(edited?' (typed)':'')}`,GPS.lat?`${GPS.lat.toFixed(5)}, ${GPS.lng.toFixed(5)}${R.dist!=null?' · '+fmtDist(R.dist)+' from office':''}`:'No GPS']);
   const p={id:uid(),emp:PROFILE.name,phone:PROFILE.phone,type:STEP,ts:now,lat:GPS.lat??null,lng:GPS.lng??null,acc:GPS.acc??null,dist:R.dist??null,atOffice:GPS.lat?R.atOffice:null,meter,ocr:R.ocr,edited,note:$('#rv-note').value.trim(),exception:ex.join(' | '),photo,device:deviceTag(),synced:false};EARLY_REASON='';NOREAD=0;
-  await putPunch(p);requestSync();
+  await putPunch(p);LOCSKIP=false;requestSync();
   if(p.type==='IN'&&!NATIVE&&'Notification' in window&&Notification.permission==='default'){try{Notification.requestPermission();}catch(e){}}
   if(p.type==='IN'&&NATIVE&&NATIVE.setShiftAlarm)try{NATIVE.setShiftAlarm(String(p.ts+SHIFT_H*3600e3));}catch(e){}
   if(p.type==='IN')await routeStart(p.ts,true);
@@ -885,13 +939,13 @@ $('#reset-me').onclick=async()=>{const pend=(await allPunches()).filter(p=>!p.sy
   for(const k of ['profile','dev','devst','own','ownerPhone','leads','leadQueue','chatq'])await setMeta(k,null);location.reload();};
 
 /* ================= SYNC ================= */
-let syncing=false;
+let syncing=false,syncAgain=false;
 const hasServer=()=>/^https:\/\/script\.google/.test(CONFIG.SCRIPT_URL);
 async function updateNet(){
   const pend=(await allPunches()).filter(p=>!p.synced).length;
   ['#net','#net2'].forEach(s=>{const n=$(s);n.className='pill '+(navigator.onLine?'on':'off');n.textContent=(navigator.onLine?'Online':'Offline')+(pend?` · ${pend} to send`:' · sent');});
 }
-async function requestSync(){try{const r=await navigator.serviceWorker?.ready;if(r&&'sync' in r)await r.sync.register('punch-sync');}catch(e){}syncNow();}
+async function requestSync(){syncNow();if(NATIVE)return;try{const r=await navigator.serviceWorker?.ready;if(r&&'sync' in r)await r.sync.register('punch-sync');}catch(e){}}
 async function loadOffice(){
   if(!navigator.onLine||!hasServer())return;
   try{const ac=new AbortController(),t=setTimeout(()=>ac.abort(),8000);
@@ -900,7 +954,7 @@ async function loadOffice(){
   }catch(e){}
 }
 async function syncNow(){
-  updateNet();if(syncing||!navigator.onLine||!hasServer())return;syncing=true;
+  updateNet();if(syncing){syncAgain=true;return;}if(!navigator.onLine||!hasServer())return;syncing=true;
   try{
     await ensureDev();
     try{await hello();}catch(e){console.warn(e);}   // attendance goes first even if this fails
@@ -912,7 +966,7 @@ async function syncNow(){
     await loadOffice();
     if(LEGACY||DEVST.status==='OK'){await syncPosts(); await pullGroup(); await pullChats();}
   }catch(e){console.warn(e);}
-  syncing=false;updateNet();
+  syncing=false;updateNet();if(syncAgain){syncAgain=false;syncNow();}      // something was saved while sending
   const old=Date.now()-30*DAY;for(const p of await allPunches())if(p.synced&&p.photo&&p.ts<old){delete p.photo;await putPunch(p);}
 }
 addEventListener('online',syncNow);addEventListener('offline',updateNet);
@@ -1341,7 +1395,7 @@ async function renderThread(){
   $('#t-fu-set').onclick=()=>{const v=$('#t-fu').value;chatSet(c,{followUp:v?new Date(v).getTime():0});toast(v?'Follow-up set':'Follow-up cleared');};
   $('#t-call').onclick=()=>{logMsg(c,'call','Called customer','out');NATIVE?NATIVE.dial(c.phone):(location.href='tel:'+c.phone);};
   $('#t-wa').onclick=()=>openWA(c,'');
-  $('#t-gps').onclick=()=>{toast('Getting location…');if(NATIVE)NATIVE.location();else toast('Location needs the Android app');};
+  $('#t-gps').onclick=()=>{toast('Getting location…');if(NATIVE){CHATGPS=true;nativeLoc();}else toast('Location needs the Android app');};
   // messages
   const ms=await msgsOf(c.id);
   $('#t-msgs').innerHTML=ms.length?ms.map(m=>{
@@ -1384,6 +1438,14 @@ $('#t-file').onchange=async e=>{const f=e.target.files[0];if(!f)return;const c=(
 $('#t-attach').onclick=()=>$('#t-file').click();
 /* Native GPS result (Android) */
 window.onAhujaLocation=async(lat,lng,accOrErr)=>{
+  NLOC=Math.max(0,NLOC-1);const e=lat==null?String(accOrErr||''):'';
+  if(/timed out/.test(e)&&NLOC)return;                   // an older try ended, a newer one is still looking
+  if(!CHATGPS){
+    if(!['cam','review'].includes(VIEW))return;
+    if(lat!=null)return gotLoc(lat,lng,Number(accOrErr)||999);
+    return /off/.test(e)?locBad('off'):/permission/.test(e)?locBad('perm'):undefined;
+  }
+  CHATGPS=false;
   if(lat==null){return toast(String(accOrErr||'Location not available'));}
   const c=(await chatsAll()).find(x=>x.id===CUR); if(!c)return;
   const txt=`Visit check-in · ${lat.toFixed(5)}, ${lng.toFixed(5)} (±${Math.round(accOrErr)} m) · https://maps.google.com/?q=${lat},${lng}`;
@@ -1452,7 +1514,11 @@ async function boot(){
   {const t=todayOf(await allPunches()),inP=t.find(p=>p.type==='IN');if(inP&&!t.some(p=>p.type==='LEAVE'))routeStart(inP.ts,false);}
 }
 window.onAhujaPerms=async p=>{
-  if(p.camera&&p.location){if(!(await getMeta('consent'))){const t=Date.now();await setMeta('consent',t);NATIVE.consent(t);}return boot();}
+  if(p.camera&&p.location){if(!(await getMeta('consent'))){const t=Date.now();await setMeta('consent',t);NATIVE.consent(t);}
+    // back from the permission question or settings: keep the photo that is being checked
+    if(PROFILE&&!OWN&&VIEW==='review'&&Date.now()-R.at<10*60000){if(!GPS.lat){LOCSKIP=false;GPS={done:false};startGPS();showLoc();}return syncNow();}
+    LOCSKIP=false;return boot();}
+  if(!p.location&&['cam','review'].includes(VIEW)){GPS={done:false};return locBad('perm');}
   $('#c-msg').innerHTML='⚠ Camera and Location are required. <button class="btn small ghost" style="margin-top:8px" onclick="AhujaApp.openSettings()">Open app settings</button>';
 };
 $('#c-agree').onclick=()=>NATIVE.requestAll();
