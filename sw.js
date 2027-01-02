@@ -1,5 +1,5 @@
 // Ahuja Attendance – offline cache + background sync
-const CACHE = 'ahuja-att-v30';
+const CACHE = 'ahuja-att-v31';
 const SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
   './ocr/tesseract.min.js', './ocr/worker.min.js', './ocr/tesseract-core-simd-lstm.wasm.js',
   './ocr/tesseract-core-lstm.wasm.js', './ocr/eng.traineddata.gz'];
@@ -84,8 +84,10 @@ async function syncAll() {
   const pend = all.filter(p => !p.synced).sort((a, b) => a.ts - b.ts);
   for (const p of pend) {
     const { synced, ...body } = p;
-    const r = await fetch(url, { method: 'POST', body: JSON.stringify({ action: 'punch', p: body, dev }) });
-    const j = await r.json();
+    const text = JSON.stringify({ action: 'punch', p: body, dev });
+    const ac = new AbortController(), t = setTimeout(() => ac.abort(), 60000 + text.length / 4);   // a stuck send gives up, then Chrome retries later
+    let j;
+    try { j = await (await fetch(url, { method: 'POST', body: text, signal: ac.signal })).json(); } finally { clearTimeout(t); }
     if (!j.ok && j.wait) return;                       // phone not allowed yet: entry stays saved, sent again later
     if (!j.ok) throw new Error(j.error || 'server');   // throwing makes Chrome retry later
     p.synced = true;

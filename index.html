@@ -392,14 +392,19 @@ let DEV=null,DEVST={status:'',code:'',at:0,setup:false},LEGACY=false;
 const hexRand=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(b=>b.toString(16).padStart(2,'0')).join('');
 let devP=null;
 const ensureDev=()=>devP=devP||(async()=>{let d=await getMeta('dev');if(!d){d={id:hexRand(8),key:hexRand(32),bg:hexRand(32)};await setMeta('dev',d);}DEVST=(await getMeta('devst'))||DEVST;return DEV=d;})();
-async function srv(body){return (await fetch(CONFIG.SCRIPT_URL,{method:'POST',body:JSON.stringify({...body,dev:DEV})})).json();}
-async function readSrv(action){return LEGACY?(await fetch(CONFIG.SCRIPT_URL+'?action='+action)).json():srv({action});}
+/* No call may hang for ever: on weak internet it gives up and is tried again. Big photos get more time (a 400 KB photo: about 2.5 minutes). */
+let SYNC_AC=null;
+async function ask(url,opt,ms,sync){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms);if(sync)SYNC_AC=ac;
+  try{return await(await fetch(url,{...opt,signal:ac.signal})).json();}finally{clearTimeout(t);if(SYNC_AC===ac)SYNC_AC=null;}}
+const sendMs=text=>60000+text.length/4;                  // one minute plus the upload at only 4 KB a second
+async function srv(body,ms,sync){const text=JSON.stringify({...body,dev:DEV});return ask(CONFIG.SCRIPT_URL,{method:'POST',body:text},ms||sendMs(text),sync);}
+async function readSrv(action){return LEGACY?ask(CONFIG.SCRIPT_URL+'?action='+action,{},60000):srv({action});}
 const isOldServer=j=>!j.ok&&(j.error==='Wrong PIN'||j.error==='Unknown action');
 function phoneModel(){const m=navigator.userAgent.match(/Android [\d.]+; ([^;)]+?)(?: Build|\)|;)/);return (m?m[1]:/iPhone|iPad/.test(navigator.userAgent)?'iPhone':'Computer')+(NATIVE?' · app':' · web');}
 async function hello(force){
   if(!PROFILE||!DEV||!navigator.onLine||!hasServer())return;
   if(!force&&DEVST.status==='OK'&&Date.now()-DEVST.at<6*3600e3)return paintWait();
-  const j=await srv({action:'hello',name:PROFILE.name,phone:PROFILE.phone,model:phoneModel()});
+  const j=await srv({action:'hello',name:PROFILE.name,phone:PROFILE.phone,model:phoneModel()},30000,true);
   if(isOldServer(j)){LEGACY=true;return;}
   LEGACY=false;if(!j.ok)return;
   const was=DEVST.status;DEVST={status:j.status,code:j.code||'',at:Date.now(),setup:!!j.setup};await setMeta('devst',DEVST);
@@ -995,7 +1000,7 @@ async function showDone(p,alreadyDone){
   const days=groupDays(await allPunches());const d=days[days.length-1];
   $('#done-who').textContent=PROFILE.name;
   $('#done-t').textContent=alreadyDone?(p.type==='LEAVE'?'Day complete':'Already checked in'):`${TYPES[p.type].t} saved`;
-  $('#done-s').textContent=`${fmtT(p.ts)} · ${p.meter==null?'No bike':'Meter '+p.meter+' km'} · ${p.synced?'Sent to office':navigator.onLine?'Sending to office…':'Will send when internet comes'}`;
+  $('#done-s').dataset.id=p.id;$('#done-s').textContent=`${fmtT(p.ts)} · ${p.meter==null?'No bike':'Meter '+p.meter+' km'} · ${p.synced?'Sent to office':navigator.onLine?'Sending to office…':'Will send when internet comes'}`;
   $('#done-km').textContent=d?d.km:0;$('#done-h').textContent=d?fmtH(d.hours):'—';
   const b=$('#done-next');
   if(p.type==='LEAVE'){b.textContent='Done for today';b.className='btn ghost';b.onclick=()=>go('mine');}
@@ -1042,29 +1047,41 @@ async function loadOffice(){
     if(j.ok&&j.office?.lat!=null){OFFICE=j.office;await setMeta('office',OFFICE);}
   }catch(e){}
 }
+const TRIES={};
 async function syncNow(){
   updateNet();if(syncing){syncAgain=true;return;}if(!navigator.onLine||!hasServer())return;syncing=true;
   try{
     await ensureDev();
-    try{await hello();}catch(e){console.warn(e);}   // attendance goes first even if this fails
+    let held=false;                                 // attendance goes first, before any other call
     for(const p of (await allPunches()).filter(p=>!p.synced).sort((a,b)=>a.ts-b.ts)){
-      const {synced,...body}=p;const j=await srv({action:'punch',p:body});
-      if(!j.ok&&j.wait)break;                       // not allowed yet: stays saved on this phone, sent again later
-      if(!j.ok)throw new Error(j.error);p.synced=true;await putPunch(p);
+      const {synced,...body}=p,n=TRIES[p.id]||0;TRIES[p.id]=n+1;      // each new try gets more time, up to 6 minutes
+      const j=await srv({action:'punch',p:body},Math.min(360000,sendMs(JSON.stringify(body))*(1+n)),true);
+      if(!j.ok&&j.wait){held=true;break;}           // not allowed yet: stays saved on this phone, sent again later
+      if(!j.ok)throw new Error(j.error);p.synced=true;await putPunch(p);delete TRIES[p.id];showSent(p);   // sent twice is fine: the office keeps one row per entry
     }
+    const was=DEVST.status;
+    try{await hello();}catch(e){console.warn(e);}
+    if(held&&was!=='OK'&&DEVST.status==='OK')syncAgain=true;          // just allowed: send the waiting entries now
     await loadOffice();
     if(LEGACY||DEVST.status==='OK'){await syncPosts(); await pullGroup(); await pullChats();}
   }catch(e){console.warn(e);}
-  syncing=false;updateNet();if(syncAgain){syncAgain=false;syncNow();}      // something was saved while sending
+  syncing=false;updateNet();if(VIEW==='mine')renderMine();if(syncAgain){syncAgain=false;syncNow();}      // something was saved while sending
   const old=Date.now()-30*DAY;for(const p of await allPunches())if(p.synced&&p.photo&&p.ts<old){delete p.photo;await putPunch(p);}
 }
-addEventListener('online',syncNow);addEventListener('offline',updateNet);
+/* The open page says "sent" as soon as it is */
+function showSent(p){updateNet();if(VIEW==='mine')renderMine();
+  const s=$('#done-s');if(VIEW==='done'&&s.dataset.id===p.id)s.textContent=s.textContent.replace(/[^·]*$/,' Sent to office');}
+/* New internet (back online, or 4G to Wi-Fi): a send stuck on the old one is dropped and starts again at once */
+let NETTYPE=navigator.connection?.type;
+function netChanged(){if(syncing&&SYNC_AC)SYNC_AC.abort();syncNow();}
+navigator.connection?.addEventListener?.('change',()=>{const t=navigator.connection.type;if(t===NETTYPE)return;NETTYPE=t;if(navigator.onLine)netChanged();});
+addEventListener('online',netChanged);addEventListener('offline',updateNet);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCam();else{syncNow();if(!$('#v-cam').hidden)startCam();}});
 setInterval(syncNow,60000);
 
 /* ================= OWNER ================= */
 const OWNER={own:null,exp:0,tab:'salary',off:0,data:null,phones:[],staff:[]};
-async function api(body){const j=await srv({...body,own:OWNER.own});if(j.login)await ownerLock('Please log in again');return j;}
+async function api(body){const j=await srv({...body,own:OWNER.own},330000);if(j.login)await ownerLock('Please log in again');return j;}
 async function ownerLock(msg){OWNER.own=null;OWNER.data=null;RV.ph.clear();await setMeta('own',null);$('#owner-body').hidden=true;$('#o-body').innerHTML='';$('#pin-card').hidden=false;ownerForm(DEVST.setup);$('#ow-keep').checked=OWN||!(await recentPunch());$('#ow-msg').textContent=msg||'';}
 function ownerForm(setup){$('#ow-login').hidden=!!setup;$('#ow-setup').hidden=!setup;}
 async function ownerIn(j,mine){if(mine||j.exp-Date.now()>13*3600e3)await setOwn(true);else if(!OWN)await setMeta('ownerPhone',false);OWNER.own=j.own;OWNER.exp=j.exp;await setMeta('own',{t:j.own,exp:j.exp});['#ow-pass','#ow-old','#ow-new','#ow-new2'].forEach(x=>$(x).value='');loadOwner();track();}
