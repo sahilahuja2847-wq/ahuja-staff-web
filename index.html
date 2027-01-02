@@ -132,6 +132,17 @@ a{color:var(--blue);font-weight:600}
   </div>
 </div>
 
+<!-- ============ APP UPDATE ============ -->
+<div id="upd-ask" hidden role="dialog" aria-modal="true" aria-labelledby="ua-t" style="position:fixed;inset:0;z-index:8900;background:rgba(15,23,42,.72);display:flex;align-items:flex-end;justify-content:center">
+  <div style="width:100%;max-width:560px;background:#fff;color:var(--navy);border-radius:20px 20px 0 0;padding:24px 20px calc(16px + env(safe-area-inset-bottom));text-align:center">
+    <div style="font-size:48px;line-height:1" aria-hidden="true">⬆️</div>
+    <h2 id="ua-t" style="font-size:24px;margin:10px 0 12px"></h2>
+    <div id="ua-s" style="font-size:18px;line-height:1.6;text-align:left;max-width:340px;margin:0 auto 18px"></div>
+    <button class="btn green" id="ua-go" style="min-height:64px;font-size:20px"></button>
+    <button class="link" id="ua-skip" style="margin-top:6px;color:var(--muted)">Baad mein</button>
+  </div>
+</div>
+
 <!-- ============ SETUP ============ -->
 <section id="v-setup" hidden>
   <div class="top"><b>Ahuja Attendance</b></div>
@@ -510,7 +521,7 @@ function go(v){
   if(v!=='cam')stopCam();
   if(typeof navBar==='function')navBar(v);
   if(v==='mine')renderMine(); if(v==='owner')ownerOpen(); paintWait();
-  window.scrollTo(0,0); updateNet(); track(); askLoc();
+  window.scrollTo(0,0); updateNet(); track(); askLoc();setTimeout(updAsk,1500);
 }
 
 /* ================= CAMERA ================= */
@@ -975,7 +986,7 @@ $('#rv-save').onclick=async()=>{
   const edited=!R.noBike&&R.ocr!==String(meter);
   const photo=stamp(R.full,[`${PROFILE.name} · ${TYPES[STEP].t}`,`${new Date(now).toLocaleString('en-IN')} · ${R.noBike?'No bike today':'Meter '+meter+(edited?' (typed)':'')}`,GPS.lat?`${GPS.lat.toFixed(5)}, ${GPS.lng.toFixed(5)}${R.dist!=null?' · '+fmtDist(R.dist)+' from office':''}`:'No GPS']);
   const p={id:uid(),emp:PROFILE.name,phone:PROFILE.phone,type:STEP,ts:now,lat:GPS.lat??null,lng:GPS.lng??null,acc:GPS.acc??null,dist:R.dist??null,atOffice:GPS.lat?R.atOffice:null,meter,ocr:R.ocr,edited,note:$('#rv-note').value.trim(),exception:ex.join(' | '),photo,device:deviceTag(),synced:false};EARLY_REASON='';NOREAD=0;
-  await putPunch(p);LOCSKIP=false;requestSync();
+  await putPunch(p);LOCSKIP=false;await boxSync();requestSync();
   if(p.type==='IN'&&!NATIVE&&'Notification' in window&&Notification.permission==='default'){try{Notification.requestPermission();}catch(e){}}
   if(p.type==='IN'&&NATIVE&&NATIVE.setShiftAlarm)try{NATIVE.setShiftAlarm(String(p.ts+SHIFT_H*3600e3));}catch(e){}
   if(p.type==='IN')await routeStart(p.ts,true);
@@ -1048,16 +1059,27 @@ async function loadOffice(){
   }catch(e){}
 }
 const TRIES={};
+/* New Android app: a copy of every unsent entry also goes to the Android part, which sends it while the app is closed. Older apps and Chrome skip this. */
+const BOX=NATIVE&&NATIVE.savePunch?NATIVE:null;
+async function boxSync(){if(!BOX)return;
+  try{await ensureDev();
+    for(const id of JSON.parse(BOX.sentPunches())){           // sent while the app was closed
+      const p=(await allPunches()).find(x=>x.id===id);if(p&&!p.synced){p.synced=true;await putPunch(p);delete TRIES[id];showSent(p);}
+      BOX.punchDone(id);}
+    for(const p of (await allPunches()).filter(p=>!p.synced)){const {synced,...body}=p;
+      BOX.savePunch(CONFIG.SCRIPT_URL+'?b='+DEV.id+'.'+DEV.bg+'&x=',p.id,JSON.stringify({action:'punch',p:body}));}
+  }catch(e){console.warn(e);}}
+function boxDone(p){if(BOX)try{BOX.punchDone(p.id);}catch(e){}}
 async function syncNow(){
   updateNet();if(syncing){syncAgain=true;return;}if(!navigator.onLine||!hasServer())return;syncing=true;
   try{
-    await ensureDev();
+    await ensureDev();await boxSync();
     let held=false;                                 // attendance goes first, before any other call
     for(const p of (await allPunches()).filter(p=>!p.synced).sort((a,b)=>a.ts-b.ts)){
       const {synced,...body}=p,n=TRIES[p.id]||0;TRIES[p.id]=n+1;      // each new try gets more time, up to 6 minutes
       const j=await srv({action:'punch',p:body},Math.min(360000,sendMs(JSON.stringify(body))*(1+n)),true);
       if(!j.ok&&j.wait){held=true;break;}           // not allowed yet: stays saved on this phone, sent again later
-      if(!j.ok)throw new Error(j.error);p.synced=true;await putPunch(p);delete TRIES[p.id];showSent(p);   // sent twice is fine: the office keeps one row per entry
+      if(!j.ok)throw new Error(j.error);p.synced=true;await putPunch(p);boxDone(p);delete TRIES[p.id];showSent(p);   // sent twice is fine: the office keeps one row per entry
     }
     const was=DEVST.status;
     try{await hello();}catch(e){console.warn(e);}
@@ -1076,8 +1098,33 @@ let NETTYPE=navigator.connection?.type;
 function netChanged(){if(syncing&&SYNC_AC)SYNC_AC.abort();syncNow();}
 navigator.connection?.addEventListener?.('change',()=>{const t=navigator.connection.type;if(t===NETTYPE)return;NETTYPE=t;if(navigator.onLine)netChanged();});
 addEventListener('online',netChanged);addEventListener('offline',updateNet);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCam();else{syncNow();if(!$('#v-cam').hidden)startCam();}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCam();else{boxSync();syncNow();if(!$('#v-cam').hidden)startCam();}});
 setInterval(syncNow,60000);
+
+/* ================= APP UPDATE (Android app that can update itself) ================= */
+/* Newer Android installs it silently. Older Android asks for one tap, so that is offered off duty, after the attendance is saved. */
+let UPDSKIP=false,UPDWAIT=0;
+function updState(){if(!NATIVE||!NATIVE.updateState)return null;try{return JSON.parse(NATIVE.updateState());}catch(e){return null;}}
+async function updAsk(){
+  const u=updState(),box=$('#upd-ask');if(!u||document.hidden)return;
+  const step=(n,t)=>`<div><b>${n}.</b> ${t}</div>`,hide=()=>{box.hidden=true;};
+  if(u.silent||UPDSKIP||!$('#loc-ask').hidden||!$('#shift-alarm').hidden)return hide();
+  if(UPDWAIT>Date.now()&&!u.error)return;                       // Android's own question is open now
+  if(!u.allowed&&['cam','done','mine','owner'].includes(VIEW)){
+    if(!u.ready&&(await getMeta('upd-day'))===dateKey(Date.now()))return hide();      // asked once a day until it is on
+    if(u.ready&&(u.onDuty||VIEW==='cam')&&u.hours<48)return hide();
+    $('#ua-t').textContent='Ek baar ki setting';
+    $('#ua-s').innerHTML='Iske baad app dobara install nahi karna padega.'+step(1,'Neeche ka button dabayein')+step(2,'<b>Allow from this source</b> ON karein')+step(3,'Wapas aayein');
+    $('#ua-go').textContent='Setting kholein';$('#ua-go').onclick=()=>{setMeta('upd-day',dateKey(Date.now()));NATIVE.allowUpdates();};box.hidden=false;return;}
+  if(!u.ready||!u.allowed||!['done','mine','owner'].includes(VIEW)||(u.onDuty&&u.hours<48))return hide();
+  $('#ua-t').textContent='Naya app taiyaar hai';
+  $('#ua-s').innerHTML=step(1,'Neeche ka button dabayein')+step(2,'Phone poochega, <b>UPDATE</b> ya <b>INSTALL</b> dabayein')+'<div style="margin-top:8px">Aapki attendance safe rahegi.</div>';
+  const b=$('#ua-go');b.disabled=false;b.textContent='Update karein';
+  b.onclick=()=>{b.disabled=true;b.textContent='Ruko…';UPDWAIT=Date.now()+60000;NATIVE.installUpdate();setTimeout(()=>{if(!box.hidden){b.disabled=false;b.textContent='Update karein';}},8000);};
+  box.hidden=false;}
+$('#ua-skip').onclick=()=>{UPDSKIP=true;$('#upd-ask').hidden=true;setMeta('upd-day',dateKey(Date.now()));};
+window.onAhujaApp=()=>{UPDWAIT=0;updAsk();};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)UPDSKIP=false;else{UPDWAIT=0;setTimeout(updAsk,1200);}});
 
 /* ================= OWNER ================= */
 const OWNER={own:null,exp:0,tab:'salary',off:0,data:null,phones:[],staff:[]};
@@ -1796,6 +1843,7 @@ async function cleanQuickLeaves(){
   await setMeta('fix-quick-leave-1',Date.now());
 }
 async function boot(){
+  boxSync();
   await setMeta('scriptUrl',CONFIG.SCRIPT_URL);await ensureDev();
   try{await cleanQuickLeaves();}catch(e){}
   OFFICE=(await getMeta('office'))||OFFICE;PROFILE=await getMeta('profile');loadOffice();
